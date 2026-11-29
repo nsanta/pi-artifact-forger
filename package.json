@@ -9,6 +9,7 @@
     "artifacts",
     "dashboards",
     "diagrams",
+    "svg",
     "mermaid",
     "chartjs",
     "html"
@@ -23,6 +24,7 @@
     "resources",
     "agents",
     "skills",
+    "prompts",
     "scripts",
     "CHANGELOG.md"
   ],
@@ -34,6 +36,9 @@
   "pi": {
     "skills": [
       "skills/*"
+    ],
+    "prompts": [
+      "prompts/*.md"
     ]
   },
   "devDependencies": {

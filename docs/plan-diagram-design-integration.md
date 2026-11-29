@@ -248,7 +248,8 @@ deliverable") and points at the second skill for inline fallback.
 - `package.json`: `files` += `prompts`; `pi.prompts: ["prompts/*.md"]` (explicit
   manifest is already present, so do not rely on conventional-directory discovery);
   `keywords` += `diagrams`, `svg`.
-- Ship the 7 upstream Pi prompts (they locate the skill by its advertised path, so
+- Ship upstream's 6 Pi prompts plus a new `/import-drawio` that mirrors the upstream
+  command (they locate the skill by its advertised path, so
   they work unchanged): `/doctor`, `/export-diagram`, `/import-drawio`,
   `/import-excalidraw`, `/import-mermaid`, `/import-plantuml`, `/profile`.
 - Drop `commands/` (Claude/Codex slash commands) and the five host manifests — not
@@ -357,7 +358,8 @@ Each phase ends with `npm test` green, examples regenerated, CHANGELOG entry.
 - Copy `skills/diagram-design/` verbatim from the clone; add `LICENSE`, `ORIGIN.md`.
   One commit: "vendor diagram-design @ 795eec4".
 - Add `THIRD_PARTY_LICENSES.md`; copy `docs/adr/` + `docs/cookbook.md` to `docs/diagram-design/`.
-- `package.json`: `files` += `prompts`; `pi.prompts`; copy the 7 prompts; keywords.
+- `package.json`: `files` += `prompts`; `pi.prompts`; copy the prompts (6 upstream + new
+  `/import-drawio`); keywords.
 - `install-agent.mjs`: `__DIAGRAM_SKILL_DIR__` substitution in `agents/artifact-forger.md`.
 - Tests: `tests/package.test.ts` — skill present, frontmatter valid (name, description
   ≤1024), SKILL.md ≤40,000 bytes, every relative link in SKILL.md + references
@@ -437,7 +439,7 @@ Each phase ends with `npm test` green, examples regenerated, CHANGELOG entry.
 ## 7. What moves, what does not
 
 **Moves:** SKILL.md, 75 references (fonts + examples sections adapted), 9 shipped
-scripts, `icons.html` + 87-icon catalog, 7 Pi prompts, the 21 ADRs and the cookbook
+scripts, `icons.html` + 87-icon catalog, 7 Pi prompts (6 upstream + new `/import-drawio`), the 21 ADRs and the cookbook
 (as docs), the third-party license inventory, the Python tests for shipped scripts +
 fixtures, and — as *new* work replacing the example corpus — 20 token-based figures.
 
