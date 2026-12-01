@@ -1,7 +1,7 @@
 # Plan — Bring diagram-design into pi-artifact-forger (diagram view v2)
 
 **Status:** proposal, decisions §4 settled 2026-11-29; ready to execute.
-**Target release:** 0.4.0 (template contract `v4`). Motion + onboarding deferred to 0.5.
+**Target release:** 0.4.0 (template contract `v4` — the marker was introduced by PRINT-MODE v4, see `plan-print-pdf.md`; diagram view v2 extends the same contract and adds its `.svg-stage` / plate print rules inside that block). Motion + onboarding deferred to 0.5.
 
 **Source:** `../diagram-design` @ `795eec4` (plugin 2.6.181), MIT, © Cathryn Lavery.
 **Destination:** this package (Apache-2.0).

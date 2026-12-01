@@ -26,3 +26,18 @@ palette/mode pickers, table sort/filter, `Ctrl+K` search, diagram zoom, and prin
 | `design-slider-onboarding.html` | Report + before/after slider | Draggable, keyboard-accessible divider comparing two HTML mock screens |
 
 Regenerate after editing the canonical template: `npm run make-examples`.
+
+## Print & PDF
+
+Every sample carries version identity (`artifact-date`, and `artifact-version` where the source has one), a cover on the seven prose documents, and the presets where they fit (landscape dashboard, chapter breaks on the manual and the importer spec, one landscape table in the dataset explorer). Open any of them and press **Print** for the full layout.
+
+Three reference PDFs live in [`examples/pdf/`](pdf/) and are linked from the gallery:
+
+| PDF | Pages | Shows |
+|---|---|---|
+| `report-sprint-42.pdf` | 3 | cover → numbered TOC → findings with a light Mermaid clone and a Chart.js chart |
+| `tech-spec-importer-service-v0.3.0.pdf` | 7 | versioned file name from the identity meta, chapter breaks, sortable table, diff pair |
+| `manual-importer-runbook.pdf` | 7 | steps, checklists, troubleshooting table, one `h2` per page |
+
+Regenerate them after editing the template or the examples:
+`PYTHON_BIN=<python with Playwright> npm run make:pdf`.

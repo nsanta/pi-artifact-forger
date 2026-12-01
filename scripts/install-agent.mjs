@@ -3,24 +3,26 @@
 // Pi agent directory (~/.pi/agent). Idempotent; safe to re-run after editing
 // the package sources.
 //
-// The agent definition may contain the placeholder __DIAGRAM_SKILL_DIR__; the
-// installed copy gets the absolute path of the bundled diagram-design skill,
-// which differs per install mode (npm, git, local path).
+// The agent definition may contain the placeholders __DIAGRAM_SKILL_DIR__ and
+// __PACKAGE_DIR__; the installed copy gets absolute paths that differ per
+// install mode (npm, git, local path): the bundled diagram-design skill and
+// the package root (scripts/export_pdf.py lives there).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const SKILL_DIR_TOKEN = "__DIAGRAM_SKILL_DIR__";
+export const PACKAGE_DIR_TOKEN = "__PACKAGE_DIR__";
 
 /** Resolve the diagram-design skill directory inside the package root. */
 export function diagramSkillDir(pkgRoot) {
   return join(pkgRoot, "skills", "diagram-design");
 }
 
-/** Render the agent definition for installation: every token becomes the skill path. */
+/** Render the agent definition for installation: every token becomes its absolute path. */
 export function renderAgent(source, pkgRoot) {
-  return source.split(SKILL_DIR_TOKEN).join(diagramSkillDir(pkgRoot));
+  return source.split(SKILL_DIR_TOKEN).join(diagramSkillDir(pkgRoot)).split(PACKAGE_DIR_TOKEN).join(resolve(pkgRoot));
 }
 
 export function install(pkgRoot, agentDir = join(homedir(), ".pi", "agent")) {
@@ -71,16 +73,18 @@ export function install(pkgRoot, agentDir = join(homedir(), ".pi", "agent")) {
   }
 
   // Sanity: the installed agent must reference the canonical template path and
-  // must not carry an unresolved skill-directory token.
+  // must not carry an unresolved skill-directory or package-directory token.
   if (existsSync(agentDest)) {
     const installed = readFileSync(agentDest, "utf8");
     if (installed.includes("artifact-forge/_template.html")) {
       console.error("installed agent still references the legacy template path");
       failed = true;
     }
-    if (installed.includes(SKILL_DIR_TOKEN)) {
-      console.error(`installed agent still contains ${SKILL_DIR_TOKEN}`);
-      failed = true;
+    for (const token of [SKILL_DIR_TOKEN, PACKAGE_DIR_TOKEN]) {
+      if (installed.includes(token)) {
+        console.error(`installed agent still contains ${token}`);
+        failed = true;
+      }
     }
   }
   return !failed;

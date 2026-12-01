@@ -106,6 +106,34 @@ describe("genre routing contract", () => {
     expect(skillBody).toMatch(/contract:artifact-forger v\d+/);
   });
 
+  it("carries the PRINT-MODE v4 rules: identity, cover, presets, PDF export via the package script", () => {
+    for (const marker of [
+      "contract:artifact-forger v4",
+      'meta name="artifact-version"',
+      'meta name="artifact-date"',
+      "never invent one",
+      "<title>",
+      "header class=\"doc-cover\"",
+      "first child of `.doc`",
+      "data-breaks=\"h2\"",
+      "data-page=\"letter|a3|a4-landscape|a3-landscape\"",
+      "data-print=\"economy\"",
+      "data-print-mode=\"as-is\"",
+      "doc-landscape",
+      "__PACKAGE_DIR__/scripts/export_pdf.py",
+      "import playwright",
+      "Never drive the Playwright MCP for PDFs",
+    ]) {
+      expect(agentBody, marker).toContain(marker);
+    }
+    // the stale-template fallback now reads the marker generically and discloses the old print mode
+    expect(agentBody).toMatch(/older marker/);
+    expect(agentBody).not.toContain("contract:artifact-forger v2");
+    expect(skillBody).toContain("export_pdf.py");
+    expect(skillBody).toContain("artifact-date");
+    expect(skillBody).toContain("doc-cover");
+  });
+
   it("skill mirrors genres compactly and defers to the agent file", () => {
     for (const marker of ["dashboard", "tech-spec", "product-spec", "manual"]) {
       expect(skillBody).toContain(marker);

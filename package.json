@@ -12,7 +12,10 @@
     "svg",
     "mermaid",
     "chartjs",
-    "html"
+    "html",
+    "print",
+    "pdf",
+    "paged-media"
   ],
   "license": "Apache-2.0",
   "repository": {
@@ -31,7 +34,8 @@
   "scripts": {
     "test": "vitest run",
     "install:agent": "node scripts/install-agent.mjs",
-    "make-examples": "node scripts/make-examples.mjs"
+    "make-examples": "node scripts/make-examples.mjs",
+    "make:pdf": "${PYTHON_BIN:-python3} scripts/export_pdf.py examples/report-sprint-42.html examples/tech-spec-importer-service.html examples/manual-importer-runbook.html --out-dir examples/pdf"
   },
   "pi": {
     "skills": [

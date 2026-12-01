@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SKILL_DIR_TOKEN, diagramSkillDir, install, renderAgent } from "../scripts/install-agent.mjs";
+import { PACKAGE_DIR_TOKEN, SKILL_DIR_TOKEN, diagramSkillDir, install, renderAgent } from "../scripts/install-agent.mjs";
+import { spawnSync } from "node:child_process";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL = resolve(ROOT, "skills", "diagram-design");
@@ -121,6 +122,7 @@ describe("Pi prompt templates", () => {
     expect(files.sort()).toEqual([
       "doctor.md",
       "export-diagram.md",
+      "export-pdf.md",
       "import-drawio.md",
       "import-excalidraw.md",
       "import-mermaid.md",
@@ -129,15 +131,16 @@ describe("Pi prompt templates", () => {
     ]);
   });
 
-  it("each template has a description, a kebab-case command name, and routes through the skill", () => {
+  it("each template has a description, a kebab-case command name, and routes through the skill or the package", () => {
     for (const f of files) {
       const path = resolve(dir, f);
       const fm = frontmatter(path);
       expect(fm.description?.length, f).toBeGreaterThan(20);
       expect(piNameErrors(f.replace(/\.md$/, "")), f).toEqual([]);
       const body = read(path);
-      expect(body, f).toContain("diagram-design");
       expect(body, f).toContain("SKILL.md");
+      // diagram commands route through the diagram-design skill; the artifact PDF export routes through the package script
+      expect(body.includes("diagram-design") || body.includes("scripts/export_pdf.py"), f).toBe(true);
       expect(body, f).toMatch(/\$ARGUMENTS|\$1/);
     }
   });
@@ -148,6 +151,25 @@ describe("Pi prompt templates", () => {
     expect(pkg.files).toContain("skills");
     expect(pkg.pi.skills).toEqual(["skills/*"]);
     expect(pkg.pi.prompts).toEqual(["prompts/*.md"]);
+  });
+});
+
+describe("PDF export script", () => {
+  const script = resolve(ROOT, "scripts", "export_pdf.py");
+
+  it("ships in the package and compiles", () => {
+    expect(read(resolve(ROOT, "package.json"))).toContain('"scripts"'); // scripts/ is in `files`
+    expect(existsSync(script)).toBe(true);
+    const py = spawnSync("python3", ["-m", "py_compile", script], { encoding: "utf8" });
+    expect(py.status, py.stderr).toBe(0);
+  });
+
+  it("keeps the never-auto-install rule and the DOM-only option contract in its text", () => {
+    const body = readFileSync(script, "utf8");
+    for (const needle of ["never auto-installed", "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH", ("chrome", "msedge"), "prefer_css_page_size=True",
+      "data-print-mode", "data-print", "data-breaks", "data-page", "allow-offline", "pypdf", "outline=True", "tagged=True"]) {
+      expect(body, needle).toContain(needle);
+    }
   });
 });
 
@@ -167,6 +189,10 @@ describe("installer", () => {
     expect(diagramSkillDir(ROOT)).toBe(expected);
     expect(renderAgent(source, ROOT)).toBe(`Load the skill at ${expected}/SKILL.md (again: ${expected}).`);
     expect(renderAgent("no token here", ROOT)).toBe("no token here");
+    // the package-directory token resolves to the package root (scripts/export_pdf.py lives there)
+    expect(renderAgent(`python3 ${PACKAGE_DIR_TOKEN}/scripts/export_pdf.py x.html`, ROOT)).toBe(
+      `python3 ${resolve(ROOT)}/scripts/export_pdf.py x.html`
+    );
   });
 
   it("installs agent + template into a given agent dir, resolves the token, and removes legacy copies", () => {
@@ -180,6 +206,7 @@ describe("installer", () => {
       const installed = read(join(agentDir, "agents", "artifact-forger.md"));
       expect(installed).toBe(renderAgent(read(resolve(ROOT, "agents", "artifact-forger.md")), ROOT));
       expect(installed).not.toContain(SKILL_DIR_TOKEN);
+      expect(installed).not.toContain(PACKAGE_DIR_TOKEN);
       expect(read(join(agentDir, "artifact-forger", "_template.html"))).toBe(
         read(resolve(ROOT, "resources", "artifact-forger", "_template.html"))
       );

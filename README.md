@@ -20,16 +20,17 @@ Extracted from `../pi-elephant-goldfish` (which uses it to make EGM plans review
 - Five palettes + light/dark with live theme sync across charts (Chart.js 4) and diagrams (Mermaid 11).
 - Fit-to-container diagrams with zoom controls, Mermaid source copy, and natural-size SVG export.
 - Document genres get a reading layout: sticky table of contents with scrollspy, `Ctrl+K` search, callouts, sortable/filterable tables, numbered figures, spec headers, steps, checklists, prereq chips, pros/cons, before/after diffs, and version rails.
-- Print/PDF styling: light values forced per palette, page-break hygiene, interactive chrome hidden.
+- Print & PDF (PRINT-MODE v4): A4/Letter/A3 sheets, running header/footer with page numbers, cover pages, version stamp from the artifact's identity meta, light Mermaid clones (no re-render race), printed forms for every interactive component; `scripts/export_pdf.py` (+ `/export-pdf`) renders versioned PDFs with bookmarks, TOC page numbers and metadata.
 
 **Operations**:
 
-- Project bootstrap of the versioned design contract (`contract:artifact-forger v2`); stale templates detected, never edited — upgrade by full re-bootstrap.
+- Project bootstrap of the versioned design contract (`contract:artifact-forger v4`); stale templates detected, never edited — upgrade by full re-bootstrap.
+- Versioned PDF export: `npm run make:pdf` regenerates the reference PDFs in `examples/pdf/`; `python3 scripts/export_pdf.py <artifact.html>` exports any artifact (Python Playwright, never auto-installed).
 - `examples/` — one sample artifact per use case with a navigable [`index`](examples/index.html), regenerable via `npm run make-examples`.
 
 | Piece | Path | Role |
 | --- | --- | --- |
-| **Design contract** | `resources/artifact-forger/_template.html` | Single-file HTML design system: five palettes (dusk default), light/dark, Chart.js 4 + Mermaid 11 theming, zoom/copy/export diagram controls, and a self-inert Document Kit for prose genres (report, tech-spec, product-spec, manual, decision, roadmap). Versioned (`contract:artifact-forger v2`); never overwritten in target projects — upgrade by full re-bootstrap. |
+| **Design contract** | `resources/artifact-forger/_template.html` | Single-file HTML design system: five palettes (dusk default), light/dark, Chart.js 4 + Mermaid 11 theming, zoom/copy/export diagram controls, and a self-inert Document Kit for prose genres (report, tech-spec, product-spec, manual, decision, roadmap). Versioned (`contract:artifact-forger v4`); never overwritten in target projects — upgrade by full re-bootstrap. |
 | **Agent** | `agents/artifact-forger.md` | Zero-context `artifact-forger` subagent (read/grep/write/edit/bash). Delegating generation here keeps the design system out of the main session's context. |
 | **Skill** | `skills/artifact-forger/SKILL.md` | Ships with the pi package; trigger rules + inline-generation fallback when the agent isn't installed. |
 | **User guide** | `docs/user-guide.md` | Generation phrases, genre reference, artifact features, keyboard shortcuts, printing, maintenance. |
@@ -112,7 +113,7 @@ In any pi session, in any project — the full phrase reference lives in the [us
 - Invented data is badged `Sample Data`; estimates are badged `Estimates`.
 - Diagram look: `classic` default, `handDrawn` (seeded) for explainers, `neo` for dashboards — same Mermaid source either way.
 - The Document Kit is self-inert: its CSS is scoped under `.doc` and its JS no-ops without a `.doc` element, so stripping it from dashboard artifacts is optional. Its marker comments (`GENRE:DASHBOARD STARTER`, `GENRE:DOCUMENT KIT`) are contract-internal — artifacts display them with the `GENRE·…` variant (middle dot).
-- Projects with a pre-v2 bootstrapped `_template.html`: generating a document artifact there inline-appends the kit into the artifact (the project template is never edited). Upgrade the template by full re-bootstrap: delete `artifacts/_template.html` and let the agent re-copy the canonical.
+- Projects with a pre-v4 bootstrapped `_template.html`: generating a document artifact there inline-appends the kit into the artifact (the project template is never edited); artifacts from pre-v4 templates print with the old print mode (no cover, sheets or running header). Upgrade the template by full re-bootstrap: delete `artifacts/_template.html` and let the agent re-copy the canonical.
 
 ## Relationship to pi-elephant-goldfish
 

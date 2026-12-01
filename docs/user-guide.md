@@ -1,7 +1,7 @@
 # User guide
 
 Everything you can ask for and everything you get. This guide covers the
-package as of v0.3.0 (contract `artifact-forger v2`).
+package as of 0.4.0 (contract `artifact-forger v4`).
 
 ---
 
@@ -53,6 +53,13 @@ and **migration guides** (manual genre with warning callouts and diffs).
 - Diagram look: `classic` (default), `handDrawn` for explainers, `neo` for
   dashboards — same Mermaid source either way.
 - Genre: always overridable, per the precedence rules above.
+- Print: *"make it printable"*, *"landscape"*, *"A4 / Letter / A3"*, *"every
+  section on its own page"* set the sheet and break presets on the artifact
+  (`data-page`, `data-breaks`); *"handout"* / *"save ink"* selects the
+  `economy` draft preset; *"print as shown"* keeps dark mode on paper
+  (`data-print-mode="as-is"`). See [Printing / PDF](#printing--pdf).
+- PDF: *"export this as PDF"*, *"PDF version"*, *"print version"* runs the
+  package's export script (below) instead of asking you to print by hand.
 
 ### Honesty rules
 
@@ -66,7 +73,8 @@ is a projection for review."*
 The first artifact in a project copies the canonical template to
 `artifacts/_template.html`. That file is the versioned design contract — it is
 never edited by the agent, and it carries a version marker
-(`contract:artifact-forger v2`).
+(`contract:artifact-forger v4` — v4 added PRINT-MODE v4: sheets, running
+header/footer, covers, identity, and the PDF export).
 
 - If your project's copy predates the marker (stale), document-genre artifacts
   still work: the agent embeds the current kit into the generated artifact and
@@ -159,19 +167,69 @@ runbook never shows stale completion state.
 
 ### Printing / PDF
 
-Use the browser's Print dialog directly. Print output:
+Every artifact prints as a document, in any genre, from the browser's Print
+dialog (or the **Print** button in the header), and can be exported to a
+versioned PDF file with the same layout.
 
-- Forces your palette's **light values** regardless of the on-screen mode
-  (synchronous, snapshot-safe).
-- Hides interactive chrome (buttons, filters, search) and flattens the layout
-  to a single column.
-- Avoids breaking figures, callouts, tables, steps, and spec headers across
-  pages.
+**What prints**
 
-Tip: artifacts are generated in light mode by default, so printing usually
-"just works". If you toggled dark and need light diagrams on paper, toggle
-light before printing (dark diagrams may keep their on-screen colors if the
-re-render races the print snapshot).
+- Sheet: A4 by default (`@page`), `Letter` / `A3` / landscape sheets via
+  `html[data-page]` (the dashboard example prints on A4 landscape). A block
+  wrapped in `.doc-landscape` gets its own landscape page inside a portrait
+  document.
+- Running header: artifact title (left) and the **version stamp** (right):
+  `v<version> · <date> · <status>`, built from the artifact's identity meta.
+- Running footer: the source of truth (left) and `Page N of M` (right).
+- Cover: documents of two or more printed pages open with a full-sheet cover
+  (eyebrow, title, subtitle, Version · Date · Status · Owners · Source). With a
+  cover, a TOC of four or more entries gets its own numbered page. Short and
+  interactive artifacts print without a cover and keep the sticky header as a
+  static title block.
+- Presets: `data-breaks="h2"` (manuals, specs) starts every `h2` on a new page;
+  `data-print="economy"` prints a toner-saving draft (white surfaces, hairline
+  borders); `data-print-mode="as-is"` prints dark mode as displayed.
+- Colors: the page stays white; surfaces, borders and text follow the palette's
+  light values regardless of the on-screen mode. Mermaid diagrams print from a
+  light clone that exists before the print job (no re-render race), charts
+  re-render synchronously to light, WebGL and cytoscape stages print from a
+  snapshot, playgrounds print code plus the current output, and buttons,
+  filters, search and parameter panels are hidden.
+- Not supported: Safari ignores the running header/footer (its dialog supplies
+  its own); Chromium has no CSS `target-counter()`, so TOC page numbers come
+  from the export script, not from the print dialog.
+
+**Version identity**
+
+The agent fills four `<head>` tags in every artifact: `artifact-date` (always),
+`artifact-version` (only when the source carries one — never invented),
+`artifact-status`, `artifact-source`. They feed the stamp, the cover, the PDF
+file name and the PDF metadata. A spec's cover must agree with its on-screen
+`.spec-meta`; the kit warns in the console when it does not.
+
+**Exporting a PDF**
+
+```sh
+python3 <package>/scripts/export_pdf.py artifacts/<name>.html            # → <name>[-v<version>].pdf next to it
+python3 <package>/scripts/export_pdf.py artifacts/<name>.html --out-dir pdf --page letter --date-stamp
+python3 <package>/scripts/export_pdf.py artifacts/*.html --json           # several at once, machine-readable summary
+```
+
+In a pi session just ask: *"/export-pdf artifacts/spec.html"*, or *"give me a
+PDF of this"*. The script prints the artifact through its own print stylesheet
+with Chromium (Playwright for Python), then adds bookmarks from the headings, a
+tagged PDF, a versioned file name (`spec-v1.2.pdf`, `--date-stamp` appends the
+date), TOC page numbers and metadata (Title / Subject / Keywords) when `pypdf`
+is installed. Flags: `--page a4|letter|a3|a4-landscape|a3-landscape`,
+`--preset brand|economy`, `--as-is` (+ `--mode dark` to load a dark session),
+`--breaks auto|h2`, `--no-cover`, `--no-toc-pages`, `--no-meta`, `--allow-offline`
+(the pinned CDNs need network), `--json`. Options are applied to the page at
+render time only — the artifact file is never modified.
+
+Playwright for Python is required and never auto-installed:
+`python3 -m pip install playwright` and `python3 -m playwright install chromium`,
+or keep an installed Google Chrome / Edge (detected automatically). Without it,
+the browser's Print → Save as PDF still gives the same layout minus the TOC
+page numbers and metadata.
 
 ### Keyboard reference
 
@@ -212,7 +270,9 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 |---|---|
 | Run the test suite | `npm test` |
 | (Re)install the agent + canonical template | `npm run install:agent` |
-| Regenerate `examples/` from the template | `npm run make-examples` |
+| Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
+| Regenerate the three reference PDFs in `examples/pdf/` | `PYTHON_BIN=<python with Playwright> npm run make:pdf` |
+| Export any artifact to PDF | `python3 scripts/export_pdf.py <artifact.html> [--out-dir DIR]` or `/export-pdf` in a session |
 | Upgrade a project's design contract | Delete `artifacts/_template.html`, generate an artifact, let the agent re-copy the canonical |
 
 Where things live after `npm run install:agent`:

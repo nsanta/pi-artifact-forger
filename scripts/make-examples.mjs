@@ -18,7 +18,9 @@ const END = "<!-- /GENRE:DASHBOARD STARTER -->";
 const FOOTER_NOTE = "Markdown remains the source of truth — this artifact is a projection for review.";
 
 function setHeader(out, { title, badge, subtitle }) {
+  // <title> is the running print title and the PDF Title — set it with the h1
   return out
+    .replace("<title>Artifact Template</title>", "<title>" + title + "</title>")
     .replace("Artifact Title", title)
     .replace(/>\s*Template\s*</, ">" + badge + "<")
     .replace("Concise subtitle, scope, or date", subtitle);
@@ -793,20 +795,22 @@ makeDoc("dataset-explorer-spend.html", {
     <article class="doc-body">
       <p class="doc-display">Cloud Spend — Dataset Explorer</p>
       <h2>Dataset</h2>
-      <p>Toggle columns with the menu, search across all fields, sort by any header. The footer always summarizes the visible rows.</p>
+      <p>Toggle columns with the menu, search across all fields, sort by any header. The footer always summarizes the visible rows. The table is wider than a portrait sheet, so it is wrapped in <code>.doc-landscape</code> and prints on its own landscape page.</p>
+      <div class="doc-landscape">
       <table class="doc-table" data-dataset data-filterable>
-        <thead><tr><th>Service</th><th>Month</th><th class="num">Cost (USD)</th><th class="num">Anomalies</th></tr></thead>
+        <thead><tr><th>Service</th><th>Month</th><th class="num">Cost (USD)</th><th class="num">Budget (USD)</th><th class="num">Utilization</th><th class="num">Anomalies</th><th>Owner</th></tr></thead>
         <tbody>
-          <tr><td>compute</td><td>Sep</td><td class="num">18200</td><td class="num">1</td></tr>
-          <tr><td>storage</td><td>Sep</td><td class="num">4100</td><td class="num">0</td></tr>
-          <tr><td>compute</td><td>Oct</td><td class="num">19650</td><td class="num">2</td></tr>
-          <tr><td>network</td><td>Oct</td><td class="num">2890</td><td class="num">0</td></tr>
-          <tr><td>storage</td><td>Oct</td><td class="num">4380</td><td class="num">1</td></tr>
-          <tr><td>compute</td><td>Nov</td><td class="num">22410</td><td class="num">1</td></tr>
-          <tr><td>network</td><td>Nov</td><td class="num">3120</td><td class="num">0</td></tr>
-          <tr><td>storage</td><td>Nov</td><td class="num">4520</td><td class="num">0</td></tr>
+          <tr><td>compute</td><td>Sep</td><td class="num">18200</td><td class="num">20000</td><td class="num">91</td><td class="num">1</td><td>platform</td></tr>
+          <tr><td>storage</td><td>Sep</td><td class="num">4100</td><td class="num">4500</td><td class="num">91</td><td class="num">0</td><td>data</td></tr>
+          <tr><td>compute</td><td>Oct</td><td class="num">19650</td><td class="num">20000</td><td class="num">98</td><td class="num">2</td><td>platform</td></tr>
+          <tr><td>network</td><td>Oct</td><td class="num">2890</td><td class="num">3000</td><td class="num">96</td><td class="num">0</td><td>sre</td></tr>
+          <tr><td>storage</td><td>Oct</td><td class="num">4380</td><td class="num">4500</td><td class="num">97</td><td class="num">1</td><td>data</td></tr>
+          <tr><td>compute</td><td>Nov</td><td class="num">22410</td><td class="num">21000</td><td class="num">107</td><td class="num">1</td><td>platform</td></tr>
+          <tr><td>network</td><td>Nov</td><td class="num">3120</td><td class="num">3000</td><td class="num">104</td><td class="num">0</td><td>sre</td></tr>
+          <tr><td>storage</td><td>Nov</td><td class="num">4520</td><td class="num">4500</td><td class="num">100</td><td class="num">0</td><td>data</td></tr>
         </tbody>
       </table>
+      </div>
       <h2>Reading</h2>
       <p>Compute drives ~72% of spend and carries every anomaly; network is steady quarter over quarter. All figures are sample data.</p>
       <div class="doc-footer">${FOOTER_NOTE}</div>
@@ -987,6 +991,82 @@ if (process.argv.includes("--with-geo") && examples["report-world-presence.html"
   EXAMPLE_META.push({ file: "report-world-presence.html", label: "Report", title: "Global Presence — Where We Operate", blurb: "Embedded world-atlas choropleth + lat/lon hub markers, pan/zoom, accessible data table.", tags: "geo · choropleth · markers" });
 }
 
+/* ------------------------------------------------------------------ */
+/* Version identity + covers (PRINT-MODE v4). Each example declares the
+   identity the agent would author: date always, version only when the source
+   has one (must agree with any .spec-meta in the body — the kit warns on
+   mismatch), source/status/owners optional. Covers go on the prose genres
+   that run to two or more printed pages; short and interactive artifacts
+   stay cover-less. */
+const IDENTITY = {
+  "dashboard-quarterly-spend.html": { date: "2026-11-24", status: "Sample Data", page: "a4-landscape" },
+  "simulation-orbital-poc.html": { date: "2026-11-25", status: "POC", owners: "platform team", source: "docs/orbital-poc.md" },
+  "tech-spec-protocol-states.html": { version: "0.1.0", date: "2026-11-25", status: "Review", owners: "commerce team", source: "docs/checkout-protocol.md", cover: true },
+  "graph-service-topology.html": { date: "2026-11-25", source: "docs/service-topology.md" },
+  "dataset-explorer-spend.html": { date: "2026-11-25", source: "data/cloud-spend.csv" },
+  "playground-string-utils.html": { date: "2026-11-25" },
+  "design-slider-onboarding.html": { date: "2026-11-25", source: "docs/onboarding-redesign.md" },
+  "report-sprint-42.html": { date: "2026-11-21", source: "docs/sprints/sprint-42.md", cover: true },
+  "tech-spec-importer-service.html": { version: "0.3.0", date: "2026-11-24", status: "Review", owners: "platform team", source: "docs/importer-spec.md", cover: true, breaks: "h2" },
+  "product-spec-onboarding.html": { version: "0.2.0", date: "2026-11-24", status: "Draft", owners: "growth team", source: "docs/onboarding-spec.md", cover: true },
+  "manual-importer-runbook.html": { date: "2026-11-24", owners: "platform on-call", source: "docs/runbooks/importer-rollback.md", cover: true, breaks: "h2" },
+  "decision-queue-vendor.html": { date: "2026-11-20", status: "Accepted", source: "docs/adr/014-queue-vendor.md" },
+  "roadmap-platform-2027h1.html": { date: "2026-11-24", source: "docs/roadmap-h1-2027.md" },
+  "release-notes-importer-0.3.0.html": { version: "0.3.0", date: "2026-11-24", source: "CHANGELOG.md", cover: true },
+  "report-world-presence.html": { date: "2026-11-25", source: "docs/global-presence.md", cover: true },
+};
+
+/* reference PDFs committed under examples/pdf/ (regenerated by npm run make:pdf) */
+const PDF_REFERENCE = {
+  "report-sprint-42": "report-sprint-42.pdf",
+  "tech-spec-importer-service": "tech-spec-importer-service-v0.3.0.pdf", // versioned names follow the artifact-version meta
+  "manual-importer-runbook": "manual-importer-runbook.pdf",
+};
+
+function coverHtml({ eyebrow, title, subtitle, meta }) {
+  return (
+    '    <header class="doc-cover">\n' +
+    '      <p class="cover-eyebrow">' + eyebrow + '</p>\n' +
+    '      <div class="cover-title">' + title + '</div>\n' +
+    '      <p class="cover-subtitle">' + subtitle + '</p>\n' +
+    '      <dl class="cover-meta">\n' +
+    meta.map(([k, v]) => '        <div><dt>' + k + '</dt><dd>' + v + '</dd></div>').join("\n") + '\n' +
+    '      </dl>\n' +
+    '    </header>\n'
+  );
+}
+
+function setIdentity(out, file, meta) {
+  const id = IDENTITY[file];
+  if (!id) return out;
+  const metas = [
+    id.version ? '<meta name="artifact-version" content="' + id.version + '" />' : '',
+    '<meta name="artifact-date" content="' + id.date + '" />',
+    id.status ? '<meta name="artifact-status" content="' + id.status + '" />' : '',
+    id.source ? '<meta name="artifact-source" content="' + id.source + '" />' : '',
+  ].filter(Boolean).join("\n  ");
+  const placeholder = '  <meta name="artifact-version" content="" />\n  <meta name="artifact-date" content="" />\n  <meta name="artifact-status" content="" />\n  <meta name="artifact-source" content="" />';
+  if (!out.includes(placeholder)) throw new Error(file + ": identity meta placeholders not found");
+  out = out.replace(placeholder, "  " + metas);
+  let htmlAttrs = "";
+  if (id.page) htmlAttrs += ' data-page="' + id.page + '"';
+  if (id.breaks) htmlAttrs += ' data-breaks="' + id.breaks + '"';
+  if (htmlAttrs) out = out.replace('<html lang="en"', '<html lang="en"' + htmlAttrs);
+  if (id.cover) {
+    if (!out.includes('<div class="doc">')) throw new Error(file + ": no .doc container for the cover");
+    const coverMeta = [
+      id.version && ["Version", id.version],
+      ["Date", id.date],
+      id.status && ["Status", id.status],
+      id.owners && ["Owners", id.owners],
+      id.source && ["Source", id.source],
+    ].filter(Boolean);
+    const cover = coverHtml({ eyebrow: meta.label + " · all content is sample data", title: meta.title, subtitle: meta.blurb, meta: coverMeta });
+    out = out.replace('<div class="doc">', '<div class="doc">\n' + cover);
+  }
+  return out;
+}
+
 function makeIndex() {
   let out = TEMPLATE.replace(CHART_TAG, "").replace(MERMAID_TAG, "");
   out = setHeader(out, {
@@ -999,7 +1079,7 @@ function makeIndex() {
     '          <div class="ec-top"><span class="ec-pill">' + m.label + '</span><i data-lucide="arrow-up-right" class="ec-icon"></i></div>\n' +
     '          <h2>' + m.title + '</h2>\n' +
     '          <p>' + m.blurb + '</p>\n' +
-    '          <p class="ec-tags">' + m.tags + '</p>\n' +
+    '          <p class="ec-tags">' + m.tags + (PDF_REFERENCE[m.file.replace(/\.html$/, "")] ? ' · <a class="ec-pdf" href="pdf/' + PDF_REFERENCE[m.file.replace(/\.html$/, "")] + '">PDF</a>' : '') + '</p>\n' +
     '        </a>';
   const cards = EXAMPLE_META.map(card).join("\n");
   const gallery = [
@@ -1013,12 +1093,13 @@ function makeIndex() {
     '    .ec-pill { font-size: 11px; font-weight: 500; padding: 0.1rem 0.55rem; border-radius: 9999px; background: var(--surface-muted); color: var(--text-muted); border: 1px solid var(--border); }',
     '    .ec-icon { width: 14px; height: 14px; color: var(--text-muted); }',
     '    .ec-tags { margin-top: 0.7rem !important; font-size: 11.5px !important; font-family: \'JetBrains Mono\', ui-monospace, monospace; }',
+    '    .ec-pdf { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }',
     '  </style>',
     '  <main class="max-w-6xl mx-auto p-6">',
     '    <section class="grid grid-cols-1 md:grid-cols-2 gap-4">',
     cards,
     '    </section>',
-    '    <p class="text-xs mt-6" style="color: var(--text-muted);">All content is sample data. Regenerate with <code>npm run make-examples</code>.</p>',
+    '    <p class="text-xs mt-6" style="color: var(--text-muted);">All content is sample data. Regenerate with <code>npm run make-examples</code>; the reference PDFs with <code>npm run make:pdf</code>.</p>',
     '  </main>',
   ].join("\n");
   const start = out.indexOf(START);
@@ -1033,9 +1114,11 @@ examples["index.html"] = makeIndex();
 
 mkdirSync(OUT_DIR, { recursive: true });
 let count = 0;
+const META_BY_FILE = Object.fromEntries(EXAMPLE_META.map((m) => [m.file, m]));
 for (const [name, html] of Object.entries(examples)) {
-  writeFileSync(resolve(OUT_DIR, name), html);
-  console.log("wrote", name, "(" + html.length + " bytes)");
+  const out = name === "index.html" ? html : setIdentity(html, name, META_BY_FILE[name]);
+  writeFileSync(resolve(OUT_DIR, name), out);
+  console.log("wrote", name, "(" + out.length + " bytes)");
   count++;
 }
 
@@ -1053,6 +1136,9 @@ for (const m of EXAMPLE_META) {
   if (isDoc && !html.includes(FOOTER_NOTE)) throw new Error(m.file + ": missing source-of-truth footer");
   if (isDoc && html.includes(START)) throw new Error(m.file + ": dashboard starter not replaced");
   if (!isDoc && !html.includes("Sample Data")) throw new Error(m.file + ": missing Sample Data badge");
+  // PRINT-MODE v4: every example carries a dated identity; covers only where declared
+  if (!/name="artifact-date" content="\d{4}-\d{2}-\d{2}"/.test(html)) throw new Error(m.file + ": missing artifact-date identity");
+  if (html.includes('class="doc-cover"') !== Boolean(IDENTITY[m.file]?.cover)) throw new Error(m.file + ": cover presence mismatch");
   validated++;
 }
 console.log("validated index links + content contracts (" + validated + " examples)");
