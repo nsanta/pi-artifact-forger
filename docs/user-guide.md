@@ -93,6 +93,7 @@ network. It is also the structural validator the examples are held to.
 ```sh
 node <package>/scripts/forge.mjs build --project <dir> --spec spec.json --body body.html [--authoring a.js] [--out <path>]
 node <package>/scripts/forge.mjs check artifacts/*.html [--json]
+node <package>/scripts/forge.mjs components
 ```
 
 - `--project` only locates `<dir>/artifacts/_template.html` (bootstrapped from
@@ -130,6 +131,14 @@ not change a verdict) and names every failure with its line: the
 running 1, 2, 3…, `&lt;`/`\_` escape leftovers, `@latest`, and `fetch(`,
 dynamic `import(` or `import`/`export` statements in inline JS. Exit 1 when
 any file fails; `--json` prints one document with an entry per file.
+
+`components` prints `resources/artifact-forger/COMPONENTS.md` byte for byte:
+the selector / purpose / required-children cheat sheet of the kit and shell
+vocabulary (callouts, tables, code, figures, spec headers, steps, checklists,
+prereqs, pros/cons, milestones, diffs, changelogs, covers, the interactive
+stages and the Mermaid holder), so neither you nor the agent has to read the
+contract to know what to write. It takes no arguments and is what the
+`artifact-forger` agent runs instead of reading the template.
 
 ---
 
@@ -320,6 +329,7 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 | (Re)install the agent + canonical template | `npm run install:agent` |
 | Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
 | Check artifact structure (envelope, balance, markers, identity, footer, figures, escapes, CDN pins, inline JS) | `node scripts/forge.mjs check artifacts/*.html [--json]` |
+| Print the component cheat sheet (`COMPONENTS.md`: selector / purpose / required children) | `node scripts/forge.mjs components` |
 | Regenerate the three reference PDFs in `examples/pdf/` | `PYTHON_BIN=<python with Playwright> npm run make:pdf` |
 | Export any artifact to PDF | `python3 scripts/export_pdf.py <artifact.html> [--out-dir DIR]` or `/export-pdf` in a session |
 | Upgrade a project's design contract | Delete `artifacts/_template.html`, generate an artifact, let the agent re-copy the canonical |
