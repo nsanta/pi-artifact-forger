@@ -169,26 +169,38 @@ describe("document kit behavior", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("print handlers force light without persisting it (PRINT-MODE bypass)", () => {
-    const begin = template.indexOf("/* PRINT-MODE:BEGIN");
-    const end = template.indexOf("/* PRINT-MODE:END */");
-    const printScript = template.slice(begin, end);
-    const g = globalThis as Record<string, unknown>;
-    g.state = { mode: "dark" };
-    g.THEMES = { dusk: { light: { bg: "#f8f8f6" } } };
-    const calls: string[] = [];
-    g.applyTheme = () => calls.push("applyTheme:" + (g.state as { mode: string }).mode);
-    localStorage.setItem("artifact-mode", "dark");
-    (0, eval)(printScript);
-    window.dispatchEvent(new Event("beforeprint"));
-    expect((g.state as { mode: string }).mode).toBe("light");
-    expect(localStorage.getItem("artifact-mode")).toBe("dark");
-    window.dispatchEvent(new Event("afterprint"));
-    expect((g.state as { mode: string }).mode).toBe("dark");
-    expect(calls).toEqual(["applyTheme:light", "applyTheme:dark"]);
-    delete g.state;
-    delete g.THEMES;
-    delete g.applyTheme;
-    localStorage.removeItem("artifact-mode");
+  it("gives a covered document's TOC of four or more entries its own print page (PRINT-MODE v4)", () => {
+    document.body.innerHTML = `
+      <div class="doc"><header class="doc-cover"><p class="cover-eyebrow">Spec</p></header><nav class="doc-toc"></nav><article class="doc-body">
+        <h2>A</h2><h2>B</h2><h2>C</h2><h2>D</h2>
+      </article></div>`;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    run();
+    expect(document.querySelector(".doc-toc")?.getAttribute("data-toc-print")).toBe("on");
+    // no cover (short or interactive artifacts): the TOC stays inline above the body
+    document.body.innerHTML = `
+      <div class="doc"><nav class="doc-toc"></nav><article class="doc-body"><h2>A</h2><h2>B</h2><h2>C</h2><h2>D</h2></article></div>`;
+    run();
+    expect(document.querySelector(".doc-toc")?.getAttribute("data-toc-print")).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns when the cover meta disagrees with the spec header (PRINT-MODE v4)", () => {
+    document.body.innerHTML = `
+      <div class="doc">
+        <header class="doc-cover">
+          <p class="cover-eyebrow">Tech spec</p><div class="cover-title">Importer</div>
+          <dl class="cover-meta"><div><dt>Version</dt><dd>1.1</dd></div><div><dt>Date</dt><dd>2026-11-30</dd></div></dl>
+        </header>
+        <nav class="doc-toc"></nav>
+        <article class="doc-body">
+          <dl class="spec-meta"><div><dt>Version</dt><dd>1.2</dd></div><div><dt>Date</dt><dd>2026-11-30</dd></div></dl>
+          <h2>Scope</h2><p>x</p>
+        </article>
+      </div>`;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    run();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('doc-cover version ("1.1") disagrees with .spec-meta ("1.2")'));
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });

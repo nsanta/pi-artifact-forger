@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software factory</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%238be9fd'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #14151b;
+    --panel: #1a1c24;
+    --card: #20222c;
+    --card-hover: #252835;
+    --line: #2b2e3b;
+    --text: #e4e5ea;
+    --muted: #9aa0b4;
+    --st-running: #8be9fd;    --st-running-bg: #1b3540;
+    --st-needs-you: #ff8080;  --st-needs-you-bg: #443139;
+    --st-waiting: #ffb86c;    --st-waiting-bg: #43331f;
+    --st-pass: #50fa7b;       --st-pass-bg: #1c3a29;
+    --st-changes: #ffb86c;    --st-changes-bg: #43331f;
+    --st-fail: #ff8080;       --st-fail-bg: #443139;
+    --st-merged: #bd93f9;     --st-merged-bg: #332a4d;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; line-height: inherit; color: inherit; }
+  /* Text for assistive technology only: a chip's verdict, a file's tone. */
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* Header: the title, then the summary bar with the poll status last. */
+  header {
+    display: flex; align-items: baseline; gap: 6px 28px;
+    flex-wrap: wrap; padding: 24px 32px 4px;
+  }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  /* Only the page title stays on one line: the drawer's rendered `# ` headings are h1 too and must wrap. */
+  header h1 { white-space: nowrap; }
+  .bar { display: flex; align-items: baseline; justify-content: flex-start; gap: 4px 16px; flex-wrap: wrap; min-width: 0; }
+  #summary { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #summary b { font-weight: 600; color: var(--text); }
+  #summary .s-item { white-space: nowrap; }
+  #summary .needs { color: var(--st-needs-you); }
+  .status { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .status.error { color: var(--st-fail); }
+  .banner {
+    margin: 12px 32px 0; padding: 10px 14px; border: 1px solid var(--st-fail);
+    border-radius: 8px; color: var(--st-fail); font-size: 13px;
+  }
+
+  /* Board: a flex row in pipeline order; a column without a job is an 88 px track. */
+  .board {
+    display: flex; gap: 12px; padding: 20px 32px 40px; align-items: flex-start;
+  }
+  .col { flex: 1 1 0; min-width: 0; }
+  .col.empty { flex: 0 0 88px; }
+  .col-head {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 0 2px 10px;
+    border-bottom: 1px solid var(--line); margin-bottom: 12px; position: relative;
+  }
+  .col-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .col-head h2 .sep { color: var(--muted); font-weight: 400; }
+  .col-head .nums { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .col-head .who { flex-basis: 100%; font-size: 12px; color: var(--muted); line-height: 1.4; }
+  /* An empty track has the same two-line head whatever its label: the label, then `0 · $0.00`. */
+  .col.empty .col-head { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 2px; }
+  .col.empty .col-head h2 { font-size: 12px; }
+  .col:not(:last-child):not(:nth-last-child(2)) .col-head::after {
+    content: "›"; position: absolute; right: -10px; top: -2px; color: var(--muted); font-size: 16px;
+  }
+  .col.human .col-head { border-bottom-color: color-mix(in srgb, var(--st-needs-you) 55%, transparent); }
+  .col.human h2 { color: var(--st-needs-you); }
+  .col.merged-col h2 { color: var(--st-merged); }
+  /* The placeholder of an empty column or an empty file list (not `.col.empty`, the track). */
+  .placeholder { color: var(--muted); font-size: 12px; line-height: 1.45; padding: 2px 2px; overflow-wrap: anywhere; }
+  .cards { display: grid; gap: 10px; }
+
+  /* Cards */
+  .card {
+    display: block; width: 100%; text-align: left; cursor: pointer; color: inherit;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 12px 10px;
+    transition: background-color .15s, border-color .15s, transform .15s;
+  }
+  .card:hover { background: var(--card-hover); transform: translateY(-1px); }
+  .card:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .card.live { border-color: color-mix(in srgb, var(--st-running) 35%, var(--line)); }
+  .card.human {
+    border-color: var(--st-needs-you);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--st-needs-you) 40%, transparent),
+                0 8px 24px -12px color-mix(in srgb, var(--st-needs-you) 60%, transparent);
+  }
+  .card.done { background: transparent; }
+  .card.done:hover { background: var(--card); }
+  .card.done .feature { color: var(--muted); font-weight: 400; }
+  .card.rejected .feature { text-decoration: line-through; text-decoration-color: var(--muted); }
+  .card.moved { animation: moved 1.2s ease-out 1; }
+  .card-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 8px; }
+  .num { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .pulse {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--st-running); flex: none;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .card-tags { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .flag {
+    font-size: 12px; font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase; color: var(--st-needs-you); white-space: nowrap;
+  }
+  .flag.wait { color: var(--st-waiting); }
+  .flag.rejected { color: var(--st-fail); }
+  .moved-tag { font-size: 12px; font-weight: 600; color: var(--st-running); white-space: nowrap; }
+  .feature {
+    font-size: 14px; line-height: 1.4; margin: 0 0 6px; font-weight: 500; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  }
+  .links { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+  .links a, .md a, #runs a { color: var(--text); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 2px; }
+  .links a:hover, .md a:hover, #runs a:hover { text-decoration-color: var(--text); }
+  .links .invalid { color: var(--st-fail); }
+  .meta { margin-top: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .meta .risk-high { color: var(--st-fail); } .meta .risk-medium { color: var(--st-changes); }
+  .rounds { margin-top: 10px; display: grid; gap: 5px; }
+  .round { display: flex; align-items: center; gap: 4px; }
+  .round .r { font-size: 12px; color: var(--muted); flex: none; width: 22px; font-variant-numeric: tabular-nums; }
+  .chip {
+    flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    font-size: 12px; padding: 2px 4px; border-radius: 4px; border: 1px dashed var(--line); color: var(--muted);
+    white-space: nowrap;
+  }
+  .chip.gate { flex: 0 0 48px; }
+  .chip.wait { animation: breathe 1.6s ease-in-out infinite; }
+  .chip.PASS { border-color: transparent; color: var(--st-pass); background: var(--st-pass-bg); }
+  .chip.CHANGES { border-color: transparent; color: var(--st-changes); background: var(--st-changes-bg); }
+  .chip.FAIL { border-color: transparent; color: var(--st-fail); background: var(--st-fail-bg); }
+  .chip.bad { border-style: solid; color: var(--st-fail); }
+  .steps {
+    margin-top: 8px; font-family: var(--mono); font-size: 13px; line-height: 1.5; color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .steps .k, .steps .sep, .steps .ran { color: var(--muted); }
+  .steps .step, .steps.all { color: var(--muted); }
+  .hint {
+    margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line);
+    font-family: var(--mono); font-size: 13px; color: var(--muted); line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+  @keyframes moved { from { background-color: var(--st-running-bg); border-color: var(--st-running); } }
+  /* Off-screen (IntersectionObserver) or in a hidden tab: the infinite animations pause. */
+  .pulse.off-screen, .chip.wait.off-screen, .paused .pulse, .paused .chip.wait { animation-play-state: paused; }
+  @media (prefers-reduced-motion: reduce) { .pulse, .chip.wait, .card.moved { animation: none; } }
+
+  /* Drawer */
+  .scrim {
+    position: fixed; inset: 0; background: rgba(5, 6, 10, .55);
+    opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(920px, 100vw);
+    background: var(--panel); border-left: 1px solid var(--line);
+    display: grid; grid-template-rows: auto 1fr; transform: translateX(100%);
+    transition: transform .25s ease;
+  }
+  .open .scrim { opacity: 1; pointer-events: auto; }
+  .open .drawer { transform: none; }
+  .d-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--line); position: relative; }
+  .d-head h3 { margin: 4px 40px 6px 0; font-size: 16px; font-weight: 600; line-height: 1.35; }
+  .d-head .steps { margin: 2px 0 8px; }
+  .d-spend {
+    font-family: var(--mono); font-size: 12px; color: var(--muted); margin-bottom: 8px;
+  }
+  .d-spend:empty { display: none; }
+  .close {
+    position: absolute; top: 16px; right: 16px; width: 32px; height: 32px;
+    border-radius: 8px; border: 1px solid var(--line); background: none; cursor: pointer;
+    color: var(--muted); font-size: 18px; line-height: 1;
+  }
+  .close:hover { color: var(--text); border-color: var(--muted); }
+  .d-body { display: grid; grid-template-columns: 200px 1fr; min-height: 0; }
+  .files { border-right: 1px solid var(--line); padding: 14px 10px; overflow-y: auto; }
+  .files .group {
+    font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); margin: 12px 8px 4px;
+  }
+  .files .group:first-child { margin-top: 0; }
+  .file {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    background: none; border: 0; border-radius: 6px; padding: 5px 8px; cursor: pointer;
+    font-family: var(--mono); font-size: 13px; color: var(--muted);
+  }
+  .file:hover { background: var(--card); color: var(--text); }
+  .file.on { background: var(--card-hover); color: var(--text); }
+  .file .rn { display: none; }
+  .file .v { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex: none; }
+  .v.good { background: var(--st-pass); } .v.warn { background: var(--st-changes); } .v.stop { background: var(--st-fail); }
+  .doc { overflow-y: auto; padding: 22px 28px 60px; min-width: 0; }
+
+  /* Rendered markdown */
+  .md { max-width: 680px; line-height: 1.65; }
+  .md h1, .md h2, .md h3, .md h4 { line-height: 1.3; margin: 1.6em 0 .5em; }
+  .md h1 { font-size: 20px; } .md h2 { font-size: 15px; } .md h3 { font-size: 14px; color: var(--muted); }
+  .md > :first-child { margin-top: 0; }
+  .md p, .md ul, .md ol, .md blockquote, .md pre, .md table { margin: 0 0 .9em; }
+  .md ul, .md ol { padding-left: 1.3em; }
+  .md li { margin: .2em 0; }
+  .md li.task { list-style: none; margin-left: -1.3em; }
+  .md li.task::before { content: "☐"; margin-right: .5em; color: var(--muted); }
+  .md li.task.done::before { content: "☑"; color: var(--st-pass); }
+  .md code {
+    font-family: var(--mono); font-size: 13px; background: var(--card);
+    padding: 1px 5px; border-radius: 4px;
+  }
+  .md pre {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 14px; overflow-x: auto;
+  }
+  .md pre code { background: none; padding: 0; }
+  .md blockquote { border-left: 2px solid var(--line); padding-left: 12px; color: var(--muted); }
+  .md table { border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
+  .md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; }
+  .verdict {
+    display: inline-block; font-family: var(--mono); font-size: 12px; font-weight: 600;
+    padding: 4px 10px; border-radius: 6px; margin-bottom: 14px;
+  }
+  .verdict + * { margin-top: .4em; }
+  .md .head { font-family: var(--mono); font-size: 12px; color: var(--muted); margin: -6px 0 14px; white-space: pre-line; }
+  .verdict.good { color: var(--st-pass); background: var(--st-pass-bg); }
+  .verdict.warn { color: var(--st-changes); background: var(--st-changes-bg); }
+  .verdict.stop { color: var(--st-fail); background: var(--st-fail-bg); }
+  .note { color: var(--muted); font-size: 13px; }
+  .md .summary {
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 16px 4px; margin: 0 0 22px;
+  }
+  .md .summary h2 {
+    margin: 0 0 6px; font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--muted);
+  }
+  .md .summary ul { margin: 0 0 .6em; }
+
+  /* Footer: the commands copy on click; the outcome shows beside the button. */
+  footer {
+    padding: 0 32px 32px; font-size: 12px; color: var(--muted);
+    display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap;
+  }
+  .copy { display: inline-flex; align-items: center; gap: 8px; }
+  .cmd {
+    font-family: var(--mono); font-size: 12px; color: var(--muted); background: none;
+    border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; cursor: pointer;
+  }
+  .cmd:hover { color: var(--text); border-color: var(--muted); }
+  .cmd:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .copy-out { font-size: 12px; color: var(--st-pass); }
+  .copy-out.failed { color: var(--st-fail); }
+
+  @media (max-width: 1100px) {
+    .board { flex-direction: column; }
+    .col, .col.empty { flex: none; width: 100%; }
+    .col-head::after { display: none; }
+    .cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    header { padding: 20px 16px 4px; }
+    .banner { margin: 12px 16px 0; }
+    .board { padding: 16px 16px 32px; }
+    footer { padding: 0 16px 24px; }
+    .d-head { padding: 16px; }
+    .d-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .files {
+      border-right: 0; border-bottom: 1px solid var(--line); display: flex; gap: 4px;
+      overflow-x: auto; padding: 8px;
+    }
+    .files .group { display: none; }
+    .file { width: auto; white-space: nowrap; }
+    .file .rn { display: inline; white-space: pre; }
+    .doc { padding: 18px 16px 48px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Software factory</h1>
+  <div class="bar">
+    <div id="summary"></div>
+    <div class="status" id="status">updating…</div>
+  </div>
+</header>
+<div id="banner"></div>
+<main class="board" id="board"></main>
+<footer>
+  <span class="copy"><button class="cmd" data-copy="/factory run">/factory run</button><span class="copy-out" aria-live="polite"></span></span>
+  <span class="copy"><button class="cmd" data-copy="/factory run &lt;n&gt;">/factory run &lt;n&gt;</button><span class="copy-out" aria-live="polite"></span></span>
+  <span class="copy"><button class="cmd" data-copy="/factory &lt;anything&gt;">/factory &lt;anything&gt;</button><span class="copy-out" aria-live="polite"></span></span>
+  <span id="runs"></span>
+</footer>
+
+<div id="overlay">
+  <div class="scrim" data-close></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="d-title">
+    <div class="d-head">
+      <div class="num" id="d-num"></div>
+      <h3 id="d-title"></h3>
+      <div class="steps" id="d-steps"></div>
+      <div class="d-spend" id="d-spend"></div>
+      <div class="links" id="d-links"></div>
+      <button class="close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="d-body">
+      <nav class="files" id="d-files"></nav>
+      <article class="doc"><div class="md" id="d-doc"></div></article>
+    </div>
+  </aside>
+</div>
+
+<script>
+const POLL_MS = 2000
+const MOVED_MS = 10000 // how long a job that changed column wears the `moved` tag
+const COLUMNS = [
+  { label: 'Intake', who: 'intake', step: 'intake', stages: ['intake', 'needs-info'],
+    empty: 'No issue waiting. /factory run moves the next labeled issue here.' },
+  { label: 'Spec', who: 'spec-writer · goldfish', step: 'spec', stages: ['spec'],
+    empty: 'Intake moves a job here when it accepts the issue.' },
+  { label: 'Build', who: 'builder · gate', step: 'builder', stages: ['build', 'gate'],
+    empty: 'A job lands here once its spec is written.' },
+  { label: 'Review', who: 'routed reviewers', stages: ['review'],
+    empty: 'The gate moves a job here when the checks pass.' },
+  { label: 'Approve', who: 'approver · merge', step: 'approver', stages: ['approve', 'merging'],
+    empty: 'Reviewers move a job here when every verdict is in.' },
+  { label: 'Needs human', who: 'you', stages: ['needs-human'], cls: 'human',
+    empty: 'A step moves a job here when it has a question for you.' },
+  { label: 'Done', who: 'merged · rejected', stages: ['merged', 'rejected'], cls: 'merged-col',
+    empty: 'A job lands here when its PR is merged or it is rejected.' },
+]
+const STAGES = new Set(COLUMNS.flatMap((c) => c.stages))
+const LIVE = new Set(['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging'])
+const SHORT = { code: 'code', ux: 'ux', ui: 'ui', security: 'sec' }
+const PIPELINE = ['intake', 'spec', 'builder', 'approver']
+const GLYPH = { PASS: '✓', CHANGES: '!', FAIL: '✗', pending: '…', invalid: '?' }
+const TONE_WORD = { good: 'pass', warn: 'attention', stop: 'stop' }
+// The thinking levels a model may end with (`provider/id:level`), as factory/bin/job knows them.
+const LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+const baseModel = (m) => {
+  const i = m.lastIndexOf(':')
+  return i > -1 && LEVELS.has(m.slice(i + 1)) ? m.slice(0, i) : m
+}
+const shortModel = (m) => (m === 'inherit' ? m : baseModel(m).slice(baseModel(m).lastIndexOf('/') + 1))
+// A setting as the steps line shows it: `inherit`, or the model id without its provider.
+const settingLabel = (m) => String(m).slice(String(m).lastIndexOf('/') + 1)
+
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+let jobs = []
+let listings = new Map() // job id -> Set of the job's markdown files from this poll (null when the listing failed)
+let config = null // factory/config.json: the model of each step
+let lastRender = ''
+let lastRuns = ''
+const roundCache = new Map() // "<job>/<n>" -> verdicts of a finished round
+const firstLines = new Map() // "<job>/<file>" -> the file's first line, as the drawer reads its tone
+const movedAt = new Map() // job id -> when its column last changed
+const flashed = new Set() // job ids whose move already played the one-off highlight
+let lastColumns = null // job id -> its column at the last render; null before the first
+let lastOk = 0 // Date.now() of the last successful poll
+let pollError = null // the message of the last failed poll, cleared by the next success
+let openJobId = null
+let openPath = null
+let openText = null
+
+async function fetchText(url) {
+  const res = await fetch(url, { cache: 'no-store' })
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
+  return res.text()
+}
+
+// The first line of a file, kept for the drawer's tone; null when it cannot be read.
+async function fetchFirst(url) {
+  try {
+    const line = (await fetchText(url)).split('\n')[0].trim()
+    firstLines.set(url, line)
+    return line
+  } catch { return null }
+}
+
+// factory/bin/dashboard answers the listings this page needs as JSON.
+async function fetchJson(url) {
+  return JSON.parse(await fetchText(url))
+}
+
+// ---- Board ---------------------------------------------------------------
+
+function verdictOf(line) {
+  if (line === null) return 'pending'
+  const m = line.match(/^(?:VERDICT|GATE):\s*(PASS|CHANGES|FAIL)$/)
+  return m ? m[1] : 'invalid'
+}
+
+const fileUrl = (job, file) => `jobs/${job.id}/${file}`
+
+// A round's verdicts come from its files, read only when the job's listing has them: the gate
+// first, then each routed reviewer. A file the listing lacks is pending, with no request.
+async function roundVerdicts(job, n) {
+  const key = `${job.id}/${n}`
+  if (roundCache.has(key)) return roundCache.get(key)
+  const files = listings.get(job.id)
+  const first = (file) => (files?.has(file) ? fetchFirst(fileUrl(job, file)) : null)
+  const v = { gate: verdictOf(await first(`round-${n}/checks.md`)), reviews: {} }
+  if (v.gate === 'PASS') {
+    await Promise.all(Object.keys(job.agents?.reviewers || {}).map(async (r) => {
+      v.reviews[r] = verdictOf(await first(`round-${n}/review-${r}.md`))
+    }))
+  }
+  const settled = v.gate === 'FAIL' || (v.gate === 'PASS' && Object.values(v.reviews).every((x) => x === 'PASS' || x === 'CHANGES'))
+  if (settled && n < job.round) roundCache.set(key, v)
+  return v
+}
+
+// The visible label carries the verdict's glyph; assistive technology gets `<who>: <verdict>`.
+function chip(label, v, waiting, who) {
+  const cls = ['PASS', 'CHANGES', 'FAIL'].includes(v) ? v : v === 'pending' ? (waiting ? 'wait' : '') : 'bad'
+  return `<span class="chip ${cls}"><span aria-hidden="true">${esc(label)} ${GLYPH[v]}</span><span class="vh">${esc(who)}: ${esc(v)}</span></span>`
+}
+
+function roundRow(job, n, v) {
+  const current = n === job.round
+  const cells = [chip('gate', v.gate, current && job.stage === 'gate', 'gate')]
+  if (v.gate === 'PASS') {
+    for (const r of Object.keys(job.agents?.reviewers || {})) {
+      cells.push(chip(SHORT[r] || r, v.reviews[r], current && job.stage === 'review', r))
+    }
+  }
+  return `<div class="round"><span class="r">R${n}</span>${cells.join('')}</div>`
+}
+
+function elapsed(job) {
+  const end = job.ended ? new Date(job.ended) : new Date()
+  const min = Math.max(0, Math.floor((end - new Date(job.started)) / 60000))
+  return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m` : `${min}m`
+}
+
+// The example jobs keep their issue and PR numbers but have no URLs.
+const link = (url, text) =>
+  url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : `<span>${text}</span>`
+
+function links(job) {
+  const out = [link(job.issue_url, `issue #${job.issue}`)]
+  if (job.pr) out.push(link(job.pr_url, `PR #${job.pr}`))
+  if (job.report?.invalid) out.push(`<span class="invalid" title="${esc(job.report.invalid)}">report invalid</span>`)
+  else if (job.report) out.push(link(`jobs/${job.id}/report.html`, `report${job.report.stale ? ' (stale)' : ''}`))
+  return out.join('')
+}
+
+// The setting of a step in config.json, as `job models` shows it (`code` per risk tier).
+function setting(step, tier) {
+  const c = config
+  if (step === 'code') return c?.routing?.[tier]?.code
+  if (step === 'ux' || step === 'ui') return c?.surface_reviewers?.ui?.[step]
+  if (step === 'security') return c?.surface_reviewers?.security?.security
+  return c?.models?.[step]
+}
+
+// The model of each of the job's steps, from job.json `agents` (what was asked for), in two
+// labelled groups: the pipeline steps and the routed reviewers. A group whose every setting is
+// `inherit` (and, in the drawer, that ran nothing it could name) reads `all inherit`.
+// The drawer (`detail`) appends what ran last per step (job.json `spawned`); the card omits it.
+function stepsLine(job, detail = false) {
+  const agents = job.agents
+  if (!agents) return ''
+  const ran = (step) => {
+    const spawn = detail ? job.spawned?.[step] : null
+    const model = spawn && (spawn.resolved ?? spawn.model)
+    return model ? ` <span class="ran">(ran ${esc(shortModel(String(model)))})</span>` : ''
+  }
+  const group = (name, entries) => {
+    if (!entries.length) return ''
+    const plain = entries.every(([, m]) => m === 'inherit') && !entries.some(([step]) => ran(step))
+    const body = plain ? '<span class="step">all inherit</span>'
+      : entries.map(([step, m]) => `<span class="${m === 'inherit' ? 'step' : 'm'}">${esc(step)} ${esc(settingLabel(m))}</span>${ran(step)}`).join('<span class="sep"> · </span>')
+    return `<span class="grp"><span class="k">${name}:</span> ${body}</span>`
+  }
+  const steps = PIPELINE.filter((s) => s in agents).map((s) => [s, agents[s]])
+  const reviewers = Object.entries(agents.reviewers || {})
+  if (!steps.length && !reviewers.length) return ''
+  const all = [...steps, ...reviewers].every(([, m]) => m === 'inherit') && ![...steps, ...reviewers].some(([step]) => ran(step))
+  return `<div class="steps${all ? ' all' : ''}">${[group('steps', steps), group('reviewers', reviewers)].filter(Boolean).join('<span class="sep"> · </span>')}</div>`
+}
+
+// `<provider/id> $x.xx` per model, the largest first (job.json `model_spend`).
+function spendLine(job) {
+  const spend = Object.entries(job.model_spend || {}).sort((a, b) => b[1] - a[1])
+  return spend.map(([m, usd]) => `${m} $${Number(usd).toFixed(2)}`).join('  ·  ')
+}
+
+// `moved` keeps the tag for MOVED_MS; `flash` plays the one-off highlight on the render that
+// first sees the move only, so a re-render inside the window does not replay it.
+function card(job, rounds, moved, flash) {
+  const live = LIVE.has(job.stage)
+  const human = job.stage === 'needs-human'
+  const done = job.stage === 'merged' || job.stage === 'rejected'
+  const flag = human ? '<span class="flag">your call</span>'
+    : job.stage === 'needs-info' ? '<span class="flag wait">asked author</span>'
+    : job.stage === 'rejected' ? '<span class="flag rejected">rejected</span>' : ''
+  const tags = `${moved ? '<span class="moved-tag">moved</span>' : ''}${flag}`
+  const risk = job.intake?.risk
+  const meta = [
+    risk ? `<span class="risk-${esc(risk)}">risk ${esc(risk)}</span>` : '',
+    `<span>$${Number(job.cost_usd).toFixed(2)}</span>`,
+    `<span>${elapsed(job)} elapsed</span>`,
+  ].filter(Boolean).join(' · ')
+  return `
+    <article class="card ${live ? 'live' : ''} ${human ? 'human' : ''} ${done ? 'done' : ''} ${job.stage}${flash ? ' moved' : ''}"
+             data-job="${esc(job.id)}" tabindex="0">
+      <p class="feature">${esc(job.title)}</p>
+      <div class="card-top">
+        ${live ? '<span class="pulse" role="img" aria-label="running"></span>' : ''}
+        <span class="num">${esc(job.id)}</span>
+        ${tags ? `<span class="card-tags">${tags}</span>` : ''}
+      </div>
+      <div class="links">${links(job)}</div>
+      ${rounds.length ? `<div class="rounds">${rounds.join('')}</div>` : ''}
+      ${stepsLine(job)}
+      <div class="meta">${meta}</div>
+      ${human ? `<div class="hint">${job.pr ? `merge PR #${job.pr} to approve<br>` : ''}or give feedback: /factory &lt;anything&gt;</div>` : ''}
+    </article>`
+}
+
+// The counts of the summary bar, each labelled, zeros shown.
+function summary() {
+  const count = (stage) => jobs.filter((j) => j.stage === stage).length
+  const cost = jobs.reduce((sum, j) => sum + Number(j.cost_usd), 0)
+  const item = (label, n, cls = '') => `<span class="s-item${cls ? ` ${cls}` : ''}">${label} <b>${n}</b></span>`
+  return [
+    item('running', jobs.filter((j) => LIVE.has(j.stage)).length),
+    item('needs you', count('needs-human'), 'needs'),
+    item('waiting on author', count('needs-info')),
+    item('merged', count('merged')),
+    item('rejected', count('rejected')),
+    `cost <b>$${cost.toFixed(2)}</b>`,
+  ].join(' · ')
+}
+
+async function render() {
+  const problems = []
+  const byColumn = new Map(COLUMNS.map((c) => [c, []]))
+  const columns = new Map()
+  for (const job of jobs) {
+    if (!STAGES.has(job.stage)) { problems.push(`Job ${job.id} has unknown stage "${job.stage}"`); continue }
+    const column = COLUMNS.find((c) => c.stages.includes(job.stage))
+    columns.set(job.id, column)
+    if (lastColumns?.has(job.id) && lastColumns.get(job.id) !== column) movedAt.set(job.id, Date.now())
+    const rounds = []
+    for (let n = 1; n <= job.round; n++) rounds.push(roundRow(job, n, await roundVerdicts(job, n)))
+    const since = movedAt.get(job.id)
+    const moved = since !== undefined && Date.now() - since < MOVED_MS
+    const flash = moved && !flashed.has(job.id)
+    if (moved) flashed.add(job.id)
+    byColumn.get(column).push({ job, html: card(job, rounds, moved, flash) })
+  }
+  for (const [id, at] of movedAt) {
+    if (Date.now() - at >= MOVED_MS) { movedAt.delete(id); flashed.delete(id) }
+  }
+  // Newest first within a column. A column whose step has a model setting shows it after its agent.
+  const html = COLUMNS.map((c) => {
+    const list = byColumn.get(c)
+    const model = c.step ? setting(c.step) : undefined
+    const who = model ? `${c.who} · ${baseModel(model)}` : c.who
+    const cost = list.reduce((sum, { job }) => sum + Number(job.cost_usd), 0)
+    return `
+    <section class="col ${c.cls || ''} ${list.length ? '' : 'empty'}">
+      <div class="col-head">
+        <h2>${c.label}${list.length ? '<span class="sep" aria-hidden="true"> ·</span>' : ''}</h2><span class="nums">${list.length} · $${cost.toFixed(2)}</span>
+        ${list.length ? `<span class="who">${esc(who)}</span>` : ''}
+      </div>
+      ${list.length
+        ? `<div class="cards">${list.slice().reverse().map(({ html }) => html).join('')}</div>`
+        : `<div class="placeholder">${c.empty}</div>`}
+    </section>` }).join('')
+  const banner = problems.map((p) => `<div class="banner">${esc(p)}</div>`).join('')
+  if (html + banner !== lastRender) {
+    lastRender = html + banner
+    $('board').innerHTML = html
+    $('banner').innerHTML = banner
+    watchAnimations()
+  }
+  $('summary').innerHTML = summary()
+  const needs = jobs.filter((j) => j.stage === 'needs-human').length
+  document.title = needs ? `(${needs}) Software factory` : 'Software factory'
+  lastColumns = columns
+}
+
+// The poll's outcome shows in #status alone, as time since the last successful poll.
+function tickStatus() {
+  const status = $('status')
+  const seconds = Math.max(0, Math.floor((Date.now() - lastOk) / 1000))
+  const fresh = lastOk ? `updated ${seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`} ago` : ''
+  status.textContent = pollError
+    ? `poll failed: ${pollError}${fresh ? ` · ${fresh}` : ''}`
+    : fresh || 'updating…'
+  status.className = pollError ? 'status error' : 'status'
+}
+
+async function poll() {
+  try {
+    jobs = await loadJobs() // a failed listing leaves the previous jobs and board on screen
+    listings = await loadListings()
+    config = await loadConfig()
+    await render()
+    lastOk = Date.now()
+    pollError = null
+    const runs = (await loadRuns()).map((h) => `<a href="jobs/_runs/${esc(h)}">${esc(runLabel(h))}</a>`).join(' ')
+    if (runs !== lastRuns) {
+      lastRuns = runs
+      $('runs').innerHTML = runs ? `runs: ${runs}` : ''
+    }
+    if (openJobId) await refreshDrawer(listings.get(openJobId))
+  } catch (err) {
+    pollError = err.message
+  }
+  tickStatus()
+}
+
+// factory/bin/job writes each jobs/<id>/job.json; factory/bin/dashboard lists the job
+// folders (the _runs directory holds run summaries, not jobs, and is no job). One job.json
+// that is missing or unreadable skips a card, never the poll.
+async function loadJobs() {
+  const ids = (await fetchJson('jobs/')).jobs
+  return (await Promise.all(ids.map((id) => fetchText(`jobs/${id}/job.json`).then(JSON.parse, () => null))))
+    .filter(Boolean)
+}
+
+// One listing of each job's markdown files per poll, the verdicts' source. A job whose listing
+// cannot be read has none: its verdict files read as pending until the next poll.
+async function loadListings() {
+  return new Map(await Promise.all(jobs.map(async (job) => {
+    try { return [job.id, new Set(await listFiles(`jobs/${job.id}/`))] } catch { return [job.id, null] }
+  })))
+}
+
+// The newest five run summaries in jobs/_runs/, newest first from the server.
+async function loadRuns() {
+  try { return (await fetchJson('jobs/_runs/')).runs.slice(0, 5) } catch { return [] }
+}
+
+const runLabel = (h) => {
+  const m = /^run-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})\d{2}Z\.html$/.exec(h)
+  return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : h
+}
+
+// factory/config.json names the model of each step; a missing file leaves the labels off.
+async function loadConfig() {
+  try { return JSON.parse(await fetchText('config.json')) } catch { return null }
+}
+
+// ---- Drawer --------------------------------------------------------------
+
+// The markdown files of one job's folder, listed by factory/bin/dashboard.
+async function listFiles(dir) {
+  return (await fetchJson(dir)).files
+}
+
+const ORDER = ['issue.md', 'intake.md', 'spec.md', 'build.md', 'decision.md', 'rejection.md']
+const ROUND_ORDER = ['checks', 'review-code', 'review-security', 'review-ux', 'review-ui', 'merge-checks', 'review-goldfish']
+
+// EGM files sit beside the step they belong to: the spec passes, ledger and
+// skip note right after spec.md, the drift report after decision.md.
+function fileRank(path) {
+  if (ORDER.includes(path)) return [0, ORDER.indexOf(path), path]
+  const egm = path.match(/^egm\/spec-(\d+|[a-z]+)\.md$/)
+  if (egm) return [0, ORDER.indexOf('spec.md') + 0.5, /^\d+$/.test(egm[1]) ? egm[1].padStart(4, '0') : `z${egm[1]}`]
+  if (path === 'egm/drift.md') return [0, ORDER.indexOf('decision.md') + 0.5, 'drift']
+  const round = path.match(/^round-(\d+)\/(.+)\.md$/)
+  if (round) return [2, Number(round[1]) * 10 + ROUND_ORDER.indexOf(round[2]), path]
+  return [1, 0, path] // intake-<k>.md, feedback-<k>.md
+}
+
+function sortFiles(files) {
+  return files.sort((a, b) => {
+    const [x, y] = [fileRank(a), fileRank(b)]
+    return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2])
+  })
+}
+
+function tone(first) {
+  if (/^(VERDICT:\s*PASS|GATE:\s*PASS|APPROVE|STATUS:\s*READY|DECISION:\s*ACCEPT)$/.test(first)) return 'good'
+  if (/^GOLDFISH:\s+0 Blocker/.test(first)) return 'good'
+  if (/^RESOLVE:.*\b0 Blocker open/.test(first)) return 'good'
+  if (/^DRIFT:\s*none/.test(first)) return 'good'
+  if (/^(VERDICT:\s*CHANGES|DECISION:\s*NEEDS-INFO|GOLDFISH:|RESOLVE:|DRIFT:)/.test(first)) return 'warn'
+  if (/^(ESCALATE|REJECTED|STATUS:\s*BLOCKED|GATE:\s*FAIL|DECISION:\s*REJECT)$/.test(first)) return 'stop'
+  return null
+}
+
+// `listing` is the poll's own listing of the job's files; a click or a freshly opened card
+// passes none and lists the folder again, so a file written seconds ago shows.
+async function refreshDrawer(listing) {
+  const job = jobs.find((j) => j.id === openJobId)
+  if (!job) return
+  const passes = (job.egm?.spec?.passes || []).length
+  $('d-num').textContent = `${job.id} · ${job.stage}${job.round ? ` · round ${job.round}` : ''} · $${Number(job.cost_usd).toFixed(2)}${Number(job.report_cost_usd) > 0 ? ` of which $${Number(job.report_cost_usd).toFixed(2)} reports` : ''} · ${elapsed(job)} elapsed${passes ? ` · ${passes} goldfish` : ''}`
+  $('d-title').textContent = job.title
+  $('d-steps').innerHTML = stepsLine(job, true)
+  $('d-spend').textContent = spendLine(job)
+  $('d-links').innerHTML = links(job)
+
+  const base = `jobs/${job.id}/`
+  const files = sortFiles([...(listing ?? await listFiles(base))])
+  if (!openPath || !files.includes(openPath)) openPath = files[0] || null
+
+  let text = null
+  if (openPath) {
+    text = await fetchText(base + openPath)
+    firstLines.set(base + openPath, text.split('\n')[0].trim())
+  }
+  await Promise.all(files.filter((f) => !firstLines.has(base + f)).map((f) => fetchFirst(base + f)))
+
+  let group = null
+  $('d-files').innerHTML = files.map((f) => {
+    const g = f.includes('/') ? f.split('/')[0].replace('round-', 'Round ') : 'Job'
+    const head = g !== group ? `<div class="group">${esc(g === 'egm' ? 'EGM' : g)}</div>` : ''
+    group = g
+    const round = f.match(/^round-(\d+)\//)
+    const name = round
+      ? `<span class="rn">R${round[1]} </span>${esc(f.split('/')[1].replace(/^review-|\.md$/g, ''))}`
+      : f.startsWith('egm/') ? esc(f.slice(4).replace(/\.md$/, '')) : esc(f)
+    const t = tone(firstLines.get(base + f) || '')
+    return `${head}<button class="file ${f === openPath ? 'on' : ''}" data-file="${esc(f)}">
+      <span class="v ${t || ''}" aria-hidden="true"></span>${t ? `<span class="vh">${TONE_WORD[t]}</span>` : ''}${name}</button>`
+  }).join('') || '<div class="placeholder">No files yet.</div>'
+
+  if (text !== openText) {
+    openText = text
+    $('d-doc').innerHTML = text === null ? '<p class="note">Intake hasn’t written anything yet.</p>' : markdown(text)
+  }
+}
+
+async function openDrawer(id) {
+  openJobId = id
+  openPath = null
+  openText = undefined
+  document.body.classList.add('open')
+  try {
+    await refreshDrawer()
+  } catch (err) {
+    $('d-doc').innerHTML = `<p class="note">${esc(err.message)}</p>`
+  }
+}
+
+function closeDrawer() {
+  openJobId = null
+  document.body.classList.remove('open')
+}
+
+// ---- Page events ---------------------------------------------------------
+
+// The infinite animations (the pulse, a pending chip) pause off-screen and in a hidden tab.
+const animator = typeof IntersectionObserver === 'function' ? new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) target.classList.toggle('off-screen', !isIntersecting)
+}) : null
+function watchAnimations() {
+  if (!animator) return
+  animator.disconnect()
+  for (const el of $('board').querySelectorAll('.pulse, .chip.wait')) animator.observe(el)
+}
+function syncVisibility() {
+  document.body.classList.toggle('paused', document.hidden)
+}
+document.addEventListener('visibilitychange', syncVisibility)
+syncVisibility() // a page opened in a hidden tab starts paused
+
+// A footer command: the text is copied, and the outcome shows beside the button for 1.5 s.
+const copyTimers = new Map()
+async function copyCommand(button) {
+  const out = button.nextElementSibling
+  let message = 'copy failed'
+  let failed = true
+  try {
+    if (typeof navigator?.clipboard?.writeText === 'function') {
+      await navigator.clipboard.writeText(button.dataset.copy)
+      message = 'copied'
+      failed = false
+    }
+  } catch { /* the message stays `copy failed` */ }
+  clearTimeout(copyTimers.get(out))
+  out.textContent = message
+  out.classList.toggle('failed', failed)
+  copyTimers.set(out, setTimeout(() => { out.textContent = ''; copyTimers.delete(out) }, 1500))
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('a')) return
+  const cardEl = e.target.closest('[data-job]')
+  if (cardEl) return openDrawer(cardEl.dataset.job)
+  const fileEl = e.target.closest('[data-file]')
+  if (fileEl) {
+    openPath = fileEl.dataset.file
+    openText = undefined
+    $('d-doc').parentElement.scrollTop = 0
+    return refreshDrawer()
+  }
+  const copyEl = e.target.closest('[data-copy]')
+  if (copyEl) return copyCommand(copyEl)
+  if (e.target.closest('[data-close]')) closeDrawer()
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') return closeDrawer()
+  const cardEl = e.target.closest?.('[data-job]')
+  if (cardEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDrawer(cardEl.dataset.job) }
+})
+
+// ---- Markdown (just enough for the factory's files) ---------------------
+
+function inline(s) {
+  const codes = []
+  s = esc(s).replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`)
+  s = s
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\.{0,2}\/|#)[^)\s]*)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`)
+}
+
+// Every step's file has a `## Summary` of a few bullets; show it first, in a box.
+function splitSummary(lines) {
+  const start = lines.findIndex((l) => /^##\s+Summary\s*$/.test(l))
+  if (start === -1) return { lines, summary: null }
+  let end = start + 1
+  while (end < lines.length && !/^#{1,2}\s/.test(lines[end])) end++
+  return {
+    lines: [...lines.slice(0, start), ...lines.slice(end)],
+    summary: lines.slice(start + 1, end).join('\n'),
+  }
+}
+
+function markdown(src) {
+  const split = splitSummary(src.replace(/\r/g, '').split('\n'))
+  const lines = split.lines
+  let i = 0
+  let html = ''
+  const first = (lines[0] || '').trim()
+  const t = tone(first)
+  if (t) {
+    html += `<div class="verdict ${t}">${esc(first)}</div>`
+    i = 1
+    // The rest of a KEY: value header block (intake.md, checks.md).
+    const extra = []
+    while (i < lines.length && /^[A-Z-]+:\s/.test(lines[i])) extra.push(lines[i++])
+    if (extra.length) html += `<div class="head">${esc(extra.join('\n'))}</div>`
+  }
+  if (split.summary !== null) html += `<section class="summary"><h2>Summary</h2>${markdown(split.summary)}</section>`
+
+  const isList = (l) => /^\s*([-*+]|\d+\.)\s+/.test(l)
+  const isBlockStart = (l) => /^(#{1,6}\s|```|\s*>|\|)/.test(l) || isList(l)
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (!line.trim()) { i++; continue }
+
+    if (line.startsWith('```')) {
+      const body = []
+      i++
+      while (i < lines.length && !lines[i].startsWith('```')) body.push(lines[i++])
+      i++
+      html += `<pre><code>${esc(body.join('\n'))}</code></pre>`
+      continue
+    }
+    const h = line.match(/^(#{1,6})\s+(.*)$/)
+    if (h) { const n = Math.min(h[1].length, 4); html += `<h${n}>${inline(h[2])}</h${n}>`; i++; continue }
+
+    if (/^\s*>/.test(line)) {
+      const body = []
+      while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ''))
+      html += `<blockquote>${markdown(body.join('\n'))}</blockquote>`
+      continue
+    }
+    if (line.startsWith('|')) {
+      const rows = []
+      while (i < lines.length && lines[i].startsWith('|')) rows.push(lines[i++])
+      const cells = (r) => r.replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()))
+      const body = rows.filter((r) => !/^\|[\s:|-]+\|$/.test(r))
+      html += '<table>' + body.map((r, n) => `<tr>${cells(r).map((c) => n ? `<td>${c}</td>` : `<th>${c}</th>`).join('')}</tr>`).join('') + '</table>'
+      continue
+    }
+    if (isList(line)) {
+      const ordered = /^\s*\d+\./.test(line)
+      const items = []
+      while (i < lines.length && (isList(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
+        const l = lines[i++]
+        if (isList(l)) items.push({ indent: l.match(/^\s*/)[0].length, text: l.replace(/^\s*([-*+]|\d+\.)\s+/, '') })
+        else items[items.length - 1].text += ' ' + l.trim()
+      }
+      const lis = items.map(({ indent, text }) => {
+        const task = text.match(/^\[([ xX])\]\s+(.*)$/)
+        const style = indent ? ` style="margin-left:${indent * 0.6}em"` : ''
+        return task
+          ? `<li class="task ${task[1] === ' ' ? '' : 'done'}"${style}>${inline(task[2])}</li>`
+          : `<li${style}>${inline(text)}</li>`
+      }).join('')
+      html += ordered ? `<ol>${lis}</ol>` : `<ul>${lis}</ul>`
+      continue
+    }
+    const para = []
+    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) para.push(lines[i++])
+    html += `<p>${inline(para.join(' '))}</p>`
+  }
+  return html
+}
+
+setInterval(tickStatus, 1000)
+poll()
+setInterval(poll, POLL_MS)
+</script>
+</body>
+</html>

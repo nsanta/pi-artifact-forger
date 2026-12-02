@@ -54,7 +54,7 @@ describe("document kit contract", () => {
   const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 
   it("marks the contract version and delimits both layout blocks exactly once", () => {
-    expect(count(template, "contract:artifact-forger v3")).toBe(1);
+    expect(count(template, "contract:artifact-forger v4")).toBe(1);
     expect(count(template, "<!-- GENRE:DASHBOARD STARTER -->")).toBe(1);
     expect(count(template, "<!-- /GENRE:DASHBOARD STARTER -->")).toBe(1);
     expect(count(template, "<!-- GENRE:DOCUMENT KIT -->")).toBe(1);
@@ -123,23 +123,92 @@ describe("document kit contract", () => {
     expect(kit).toContain("pre.doc-code[data-lang] .hljs-keyword");
   });
 
-  it("ships print mode in the shared region with a persistence bypass", () => {
+  it("ships PRINT-MODE v4 in the shared region: sheets, margin boxes, identity, clones, presets", () => {
     const dashEnd = template.indexOf("<!-- /GENRE:DASHBOARD STARTER -->");
     const printJs = template.indexOf("/* PRINT-MODE:BEGIN");
     expect(printJs).toBeGreaterThan(dashEnd);
     expect(printJs).toBeLessThan(kitStart);
+    const printCss = template.slice(template.indexOf("PRINT-MODE v4 — shared print styling"), template.indexOf("</style>"));
+    // page setup: default sheet + named sheets + margin boxes fed by identity vars
     for (const marker of [
+      "size: A4",
+      "@page sheet-letter",
+      "@page sheet-a4-landscape",
+      'html[data-page="letter"] body { page: sheet-letter; }',
+      ".doc-landscape { page: sheet-a4-landscape; }",
+      "counter(page)",
+      "counter(pages)",
+      "var(--print-title, \"\")",
+      "var(--print-stamp, \"\")",
+      "var(--print-footer, \"\")",
       "--print-bg",
-      "beforeprint",
-      "afterprint",
+      'html:not([data-print-mode="as-is"])',
+      'html[data-print="economy"]',
+      'html[data-breaks="h2"]',
       "-webkit-print-color-adjust",
       "print-color-adjust",
-      "PRINT-MODE:END",
+      ".has-print-clone",
+      ".diagram-print",
+      "#swatch-strip",
+      "html[data-cover] body > header",
     ]) {
-      expect(template).toContain(marker);
+      expect(printCss, marker).toContain(marker);
     }
-    // forced-light persistence bypass: dark preference survives the print job
-    expect(template).toMatch(/applyTheme\(\);[\s\S]{0,160}localStorage\.setItem\('artifact-mode', 'dark'\)/);
+    // handlers: identity at boot, synchronous chart re-theme, no mode flip
+    const printJsBlock = template.slice(printJs, template.indexOf("/* PRINT-MODE:END */"));
+    for (const marker of [
+      "applyPrintIdentity",
+      "metaValue('artifact-version')",
+      "metaValue('artifact-date')",
+      "metaValue('artifact-status')",
+      "metaValue('artifact-source')",
+      "--print-stamp",
+      "--print-footer",
+      "@page :first",
+      "function printTheme()",
+      "beforeprint",
+      "afterprint",
+      "updateChartsTheme(printTheme())",
+      "updateChartsTheme(getActiveTheme())",
+    ]) {
+      expect(printJsBlock, marker).toContain(marker);
+    }
+    // the old mode flip + localStorage write-back must not come back
+    expect(template).not.toContain("printRestoreMode");
+    expect(printJsBlock).not.toContain("localStorage");
+    // boot composes identity before anything renders; clones flag readiness
+    expect(template).toMatch(/function bootShared\(\) \{\s*applyPrintIdentity\(\);\s*initCharts\(\);\s*applyTheme\(\);/);
+    for (const marker of ["data-print-ready", "svg-print-", "has-print-clone", "mermaidConfig(THEMES[state.palette].light)", "devicePixelRatio: Math.max(window.devicePixelRatio || 1, 2)"]) {
+      expect(template, marker).toContain(marker);
+    }
+    // head: identity meta tags + header print button
+    for (const name of ["artifact-version", "artifact-date", "artifact-status", "artifact-source"]) {
+      expect(template).toContain(`<meta name="${name}" content="" />`);
+    }
+    expect(template).toContain('id="print-button"');
+    expect(template).toContain('onclick="window.print()"');
+  });
+
+  it("ships the print v4 kit vocabulary: cover, landscape, TOC page, print substitutes", () => {
+    for (const marker of [
+      ".doc .doc-cover",
+      "grid-column: 1 / -1",
+      ".cover-eyebrow",
+      ".cover-meta",
+      "height: 100vh",
+      '.doc-toc[data-toc-print="on"]',
+      "data-toc-print",
+      "a[data-print-page]",
+      ".doc .doc-landscape",
+      ".doc .print-only",
+      "cy.png(",
+      "toDataURL(",
+      "is-pristine",
+      "disagrees with .spec-meta",
+      ".doc button, .doc select",
+    ]) {
+      expect(kit, marker).toContain(marker);
+    }
   });
 
   it("ships the batch-1 kit vocabulary with named guards", () => {
