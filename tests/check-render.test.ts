@@ -34,18 +34,29 @@ const profiles = () => readdirSync(TMP).filter((name) => name.startsWith("artifa
 // No browser anywhere: no PATH, an empty Playwright cache, the env var unset.
 const NO_BROWSER: Record<string, string | undefined> = { PATH: "", PLAYWRIGHT_BROWSERS_PATH: join(scratch, "no-cache"), PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: undefined };
 
-// A fake browser on the DevTools pipe transport: answers Browser.getVersion, exits
-// on Browser.close, rejects every other command — and leaves a helper behind that
-// keeps writing into its profile dir, as a straggler Chrome helper would.
-const FAKE_BROWSER = `#!${process.execPath}
+// A fake browser on the DevTools pipe transport (its file is the env-var candidate, so
+// the tests need no real browser). "straggler": answers Browser.getVersion, exits on
+// Browser.close, rejects every other command — and leaves a helper behind that keeps
+// writing into its profile dir, as a straggler Chrome helper would. "navigate-error":
+// plays the page target, the domain enables and the viewport, then answers
+// Page.navigate with an errorText, as Chrome does for a file it cannot show.
+const fakeBrowser = (mode: "straggler" | "navigate-error") => `#!${process.execPath}
 import { spawn } from "node:child_process";
 import { readSync, writeSync } from "node:fs";
+const mode = ${JSON.stringify(mode)};
 const profile = process.argv.find((a) => a.startsWith("--user-data-dir=")).slice("--user-data-dir=".length);
-spawn(process.execPath, ["-e", \`
+if (mode === "straggler") {
+  spawn(process.execPath, ["-e", \`
   const fs = require("node:fs");
   setInterval(() => { try { fs.mkdirSync(process.argv[1] + "/Default", { recursive: true }); fs.writeFileSync(process.argv[1] + "/Default/late", "late writer"); } catch {} }, 20);
   setTimeout(() => process.exit(0), 8000);
 \`, profile], { stdio: "ignore" });
+}
+const results = {
+  "Target.getTargets": { targetInfos: [{ targetId: "page-1", type: "page" }] },
+  "Target.attachToTarget": { sessionId: "session-1" },
+  "Page.navigate": { errorText: "net::ERR_ABORTED" },
+};
 let buffered = Buffer.alloc(0);
 const chunk = Buffer.alloc(65536);
 for (;;) {
@@ -59,10 +70,13 @@ for (;;) {
     buffered = buffered.subarray(index + 1);
     let message;
     try { message = JSON.parse(raw); } catch { continue; }
+    const plays = mode === "navigate-error" && (message.method in results || message.method.endsWith(".enable") || message.method.startsWith("Emulation."));
     const reply =
       message.method === "Browser.getVersion"
         ? { id: message.id, result: { product: "Chrome/0.0.0.0" } }
-        : { id: message.id, error: { code: -32601, message: message.method + " is not implemented by the fake browser" } };
+        : plays
+          ? { id: message.id, result: results[message.method] ?? {} }
+          : { id: message.id, error: { code: -32601, message: message.method + " is not implemented by the fake browser" } };
     writeSync(4, JSON.stringify(reply) + "\\0");
     if (message.method === "Browser.close") process.exit(0);
   }
@@ -352,6 +366,23 @@ describe("scripts/check-render.mjs — buildResult", () => {
     expect(r.json.identity).toEqual({ title: "", stamp: "", footer: "Source: x.md" });
   });
 
+  it("drops control characters from artifact-controlled text in the report; --json keeps them under JSON escaping", () => {
+    const esc = "\u001b]8;;http://example.invalid\u001b\\link\u001b]8;;\u0007\b";
+    const r = buildResult(
+      facts({
+        console: { errors: [{ uncaught: false, text: `boom ${esc}` }], warnings: [] },
+        diagrams: [{ ...okFacts.diagrams[0], id: "a\u001b[31m", rendered: false }],
+        identity: { title: '"T\\u001b[2J"', stamp: '""', footer: '""' },
+      })
+    );
+    expect(r.lines.some((line) => /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(line))).toBe(false);
+    expect(r.lines).toContain("  error boom ]8;;http://example.invalid\\link]8;;");
+    expect(r.lines).toContain("  a[31m   NOT RENDERED (no svg in #mermaid-a[31m)");
+    expect(r.lines).toContain('identity      title "T[2J" · stamp "" · footer ""');
+    expect(r.json.console.errors[0].text).toBe(`boom ${esc}`);
+    expect(r.json.identity.title).toBe("T\u001b[2J");
+  });
+
   it("n/a sections: no diagrams, no .doc, no print identity, and nothing measured", () => {
     const bare = buildResult(facts({ diagrams: [], doc: null, identity: null, print: { readyAfterBeforeprint: true, clones: 0, stages: 0 } }));
     expect(bare.lines).toContain("diagrams      n/a (no diagrams)");
@@ -418,11 +449,17 @@ describe("scripts/check-render.mjs — without a browser", () => {
 });
 
 describe("scripts/check-render.mjs — cleanup", () => {
-  it("removes the temp profile, and a helper that outlives the browser cannot bring it back", async () => {
-    const fake = join(scratch, "fake-chrome.mjs");
-    writeFileSync(fake, FAKE_BROWSER);
+  // the fake is a #! script run through the env var, and the process-group clear is POSIX-only
+  const fakeOk = process.platform !== "win32" && !process.execPath.includes(" ");
+  const writeFake = (mode: "straggler" | "navigate-error") => {
+    const fake = join(scratch, `fake-chrome-${mode}.mjs`);
+    writeFileSync(fake, fakeBrowser(mode));
     chmodSync(fake, 0o755);
-    const r = run(["examples/report-sprint-42.html"], { PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: fake });
+    return fake;
+  };
+
+  it.skipIf(!fakeOk)("removes the temp profile, and a helper that outlives the browser cannot bring it back", async () => {
+    const r = run(["examples/report-sprint-42.html"], { PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: writeFake("straggler") });
     expect(r.status, r.stderr).toBe(1);
     expect(r.stdout).toContain("browser       Chromium 0.0.0.0");
     expect(r.stdout).toContain("  - render check error: Target.getTargets: Target.getTargets is not implemented by the fake browser");
@@ -431,6 +468,31 @@ describe("scripts/check-render.mjs — cleanup", () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(profiles()).toEqual([]);
   }, TEST_TIMEOUT);
+
+  it.skipIf(!fakeOk)("a navigation that fails outright is a failed outcome with cleanup, never an unhandled rejection", () => {
+    const r = run(["examples/report-sprint-42.html"], { PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: writeFake("navigate-error") });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain("FAIL\n  - probe failed: navigation failed: net::ERR_ABORTED\n");
+    expect(r.stdout).not.toMatch(/BrowserClosed|\n\s+at /);
+    expect(profiles()).toEqual([]);
+  }, TEST_TIMEOUT);
+
+  it("an unusable temp dir is a skipped outcome, not a stack trace", () => {
+    const env = { PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: process.execPath, TMPDIR: join(scratch, "no-tmpdir") };
+    const text = run(["examples/report-sprint-42.html"], env);
+    expect(text.status, text.stderr).toBe(0);
+    expect(text.stdout).toBe("");
+    expect(text.stderr.trim()).toMatch(
+      /^render check skipped: no browser could start \(Chromium \([^\n]+\): ENOENT: [^\n]*mkdtemp '[^\n]*no-tmpdir[\\/]artifact-forger-check-X+'\)$/
+    );
+    const json = run(["examples/report-sprint-42.html", "--json"], env);
+    expect(json.status, json.stderr).toBe(0);
+    const parsed = JSON.parse(json.stdout);
+    expect(parsed).toMatchObject({ status: "skipped", browser: null, failures: [] });
+    expect(parsed.reasons).toEqual([expect.stringMatching(/^no browser could start \(Chromium \([^\n]+ENOENT/)]);
+    expect(parsed.diagrams).toBeNull();
+  });
 });
 
 const browser = (() => {

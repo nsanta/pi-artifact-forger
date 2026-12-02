@@ -58,14 +58,25 @@ class CommandTimeout extends Error {}
 class ProbeFailed extends Error {}
 
 const collapse = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
-const truncate = (text, limit = TEXT_LIMIT) => (text.length > limit ? text.slice(0, limit) : text);
+// Terminal hygiene: text the artifact controls (console args, identity values, ids, a
+// browser's stderr) may carry control characters — the report and the notices drop
+// them; --json keeps them under JSON's own escaping.
+const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
+const plain = (text) => String(text ?? "").replace(CONTROL, "");
+const truncate = (text, limit = TEXT_LIMIT) => {
+  const clean = plain(text);
+  return clean.length > limit ? clean.slice(0, limit) : clean;
+};
 const round = (value, digits) => {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
 };
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const clip = (label) => label.padEnd(14);
-const keyOf = (key) => `${key.length >= 6 ? key : key.padEnd(6)}  `;
+const keyOf = (key) => {
+  const clean = plain(key);
+  return `${clean.length >= 6 ? clean : clean.padEnd(6)}  `;
+};
 
 // --------------------------------------------------------------------------- //
 // Browser detection — filesystem lookups only, nothing is spawned or installed
@@ -237,7 +248,7 @@ export function buildResult(facts) {
       lines.push(`${clip("diagrams")}${diagrams.length + stagesWithoutHolder.length}`);
       for (const d of diagrams) {
         if (!d.rendered) {
-          lines.push(`  ${keyOf(d.id)}NOT RENDERED (no svg in #mermaid-${d.id})`);
+          lines.push(`  ${keyOf(d.id)}NOT RENDERED (no svg in #mermaid-${plain(d.id)})`);
           continue;
         }
         const size = (w, h) => (w === null || h === null ? "n/a×n/a" : `${Math.round(w)}×${Math.round(h)}`);
@@ -270,7 +281,10 @@ export function buildResult(facts) {
 
     if (!measured) lines.push(`${clip("identity")}n/a (not measured)`);
     else if (!identity) lines.push(`${clip("identity")}n/a (no print identity)`);
-    else lines.push(`${clip("identity")}title "${identity.title}" · stamp "${identity.stamp}" · footer "${identity.footer}"`);
+    else {
+      const [title, stamp, footer] = [identity.title, identity.stamp, identity.footer].map(plain);
+      lines.push(`${clip("identity")}title "${title}" · stamp "${stamp}" · footer "${footer}"`);
+    }
     for (const note of notes.identity) lines.push(`  WARN ${note}`);
 
     if (!measured) lines.push(`${clip("print")}n/a (not measured)`);
@@ -404,7 +418,7 @@ class Connection {
 
   /** Resolves with the next event of `method` tagged for the session; rejects when the pipe closes. */
   waitEvent(method, sessionId) {
-    return new Promise((resolve, reject) => {
+    const promise = new Promise((resolve, reject) => {
       const waiter = { reject };
       const off = this.on(method, (params, eventSession) => {
         if (eventSession !== sessionId) return;
@@ -414,6 +428,10 @@ class Connection {
       });
       this.waiters.add(waiter);
     });
+    // a waiter abandoned before its event (a navigation that fails outright) must not
+    // surface as an unhandled rejection when the pipe closes; the caller's race still sees it
+    promise.catch(() => {});
+    return promise;
   }
 
   destroy() {
@@ -564,8 +582,10 @@ async function removeTempDir(tmpDir) {
 }
 
 async function startBrowser(candidate, url, run) {
-  const attempt = launch(candidate, url);
+  let attempt = null;
+  let failure;
   try {
+    attempt = launch(candidate, url);
     const answered = attempt.conn.send("Browser.getVersion").then(
       (result) => ({ version: result.product ?? "" }),
       () => ({ closed: true })
@@ -583,12 +603,17 @@ async function startBrowser(candidate, url, run) {
         ? `did not answer Browser.getVersion within ${START_TIMEOUT_MS / 1000} s`
         : "closed its DevTools pipe without answering";
     const stderr = attempt.stderrTail.split("\n").find((line) => line.trim()) ?? "";
-    await teardown(attempt);
-    return { failure: `${candidate.name} (${candidate.executable}): ${what} — ${truncate(stderr.trim(), TEXT_LIMIT) || "(no stderr)"}` };
+    failure = `${candidate.name} (${candidate.executable}): ${what} — ${truncate(stderr.trim(), TEXT_LIMIT) || "(no stderr)"}`;
   } catch (error) {
-    await teardown(attempt);
-    throw error;
+    if (error instanceof RunStopped) {
+      if (attempt) await teardown(attempt);
+      throw error;
+    }
+    // the launch itself failed (no temp dir, a bad executable): this candidate could not start
+    failure = `${candidate.name} (${candidate.executable}): ${error.message}`;
   }
+  if (attempt) await teardown(attempt);
+  return { failure };
 }
 
 // --------------------------------------------------------------------------- //
@@ -646,8 +671,9 @@ const MEASURE_JS = `(async () => {
   const diagrams = [];
   const stagesWithoutHolder = [];
   stages.forEach((stage, index) => {
-    const holder = stage.querySelector('[id^="mermaid-"]');
-    if (holder) diagrams.push(measure(holder)); else stagesWithoutHolder.push(index + 1);
+    const holders = stage.querySelectorAll('[id^="mermaid-"]');
+    if (holders.length === 0) stagesWithoutHolder.push(index + 1);
+    else holders.forEach((holder) => diagrams.push(measure(holder)));
   });
   for (const holder of document.querySelectorAll('[id^="mermaid-"]')) {
     if (!holder.closest('.diagram-stage')) diagrams.push(measure(holder));
@@ -678,7 +704,7 @@ const SCROLLSPY_JS = `(async () => {
   const before = active();
   const toc = [...document.querySelectorAll('.doc-toc a[href^="#"]')];
   const entry = toc[Math.floor(toc.length / 2)];
-  const id = entry ? decodeURIComponent(entry.getAttribute('href').slice(1)) : '';
+  const id = entry ? entry.getAttribute('href').slice(1) : '';
   const heading = id ? document.getElementById(id) : null;
   if (!heading || before.includes('#' + id)) return 'unverified';
   window.scrollTo(0, window.scrollY + heading.getBoundingClientRect().top - window.innerHeight * 0.15);
@@ -782,8 +808,7 @@ export async function renderCheck(file, { viewport = 1280, signal } = {}) {
         }
         startFailures.push(outcome.failure);
       } catch (error) {
-        if (!(error instanceof RunStopped)) throw error;
-        facts.runFailures.push(run.reason);
+        facts.runFailures.push(error instanceof RunStopped ? run.reason : `render check error: ${error?.message ?? error}`);
         return finish();
       }
     }
