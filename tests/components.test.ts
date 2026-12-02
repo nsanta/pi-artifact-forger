@@ -96,4 +96,14 @@ describe("COMPONENTS.md cheat sheet", () => {
     // the usages those declarations back: a palette/mode override, dashboard charts, series colours, the forbidden sample canvas
     for (const usage of ["state.palette", "state.mode", "charts.push", "getActiveTheme().series", "sample-chart"]) expect(AGENT, usage).toContain(usage);
   });
+
+  it("holds the palette and mode names the agent file lists for an override against the template's registry — the agent cannot grep THEMES any more", () => {
+    const shared = TEMPLATE.slice(TEMPLATE.indexOf(END) + END.length, TEMPLATE.indexOf(KIT_START));
+    for (const palette of ["dusk", "editorial", "nordic", "okabe", "botanical"]) {
+      expect(shared, palette).toContain(palette + ": {");
+      expect(AGENT, palette).toContain("`" + palette + "`");
+    }
+    expect(shared).toContain("light: {");
+    expect(shared).toContain("dark: {");
+  });
 });

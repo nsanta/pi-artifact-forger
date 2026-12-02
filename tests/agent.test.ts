@@ -36,19 +36,32 @@ describe("artifact-forger agent definition", () => {
   // §1 "Design contract": the text between the `## 1.` and `## 2.` headings
   const section1 = () => body.slice(body.indexOf("## 1."), body.indexOf("## 2."));
 
-  it("names both template copies in §1's no-wholesale-read rule: the installed canonical path closes the `cat ~/.pi/agent/…` loophole, and the legacy path stays absent", () => {
+  it("names both template copies in §1's no-read rule: the installed canonical path closes the `cat ~/.pi/agent/…` loophole, and the legacy path stays absent", () => {
     const s1 = section1();
-    expect(s1).toContain("`read` or `grep` the whole template");
+    // no range and no pattern either: the ≤ 50-line lookup ceiling let one smoke run make 13 bounded lookups on the canonical copy
+    expect(s1).toContain("**Never `read` or `grep` either copy of the template**");
+    expect(s1).toContain("no range, no pattern");
+    expect(s1).not.toContain("50 lines");
     expect(s1).toContain("artifacts/_template.html");
     expect(s1).toContain("~/.pi/agent/artifact-forger/_template.html");
-    // the reason and the bound sit in the same rule: forge copies the shared regions byte for byte, a wholesale read costs ~25K tokens, ≤ 50 lines is the ceiling
+    // the reason sits in the same rule: forge copies the shared regions byte for byte, a wholesale read costs ~25K tokens
     expect(s1).toContain("byte for byte");
     expect(s1).toContain("tokens");
-    expect(s1).toContain("50 lines");
+    // a name the sheet lacks is reported to the delegator, never looked up
+    expect(s1).toContain("A name the cheat sheet lacks is reported, not looked up");
     // the replacement: the cheat sheet the command prints
     expect(s1).toContain("forge.mjs components");
     expect(s1).toContain("COMPONENTS.md");
+    expect(body).toContain("any name the cheat sheet lacked");
     expect(body).not.toContain("artifact-forge/_template.html");
+  });
+
+  it("writes down what an override needs, so no lookup is left to make: the palette and mode names, and a diagram id is a JS identifier", () => {
+    // the agent cannot grep THEMES for the names any more (§1), and a diagram id becomes a key of MERMAID_DIAGRAMS:
+    // an unquoted `review-process` was a SyntaxError that killed the shared script while `forge check` printed ok
+    for (const name of ["`dusk`, `editorial`, `nordic`, `okabe`, `botanical`", "modes `light`, `dark`"]) expect(body).toContain(name);
+    expect(body).toContain("A diagram id is a JS identifier");
+    expect(body).toContain("`forge build` rejects any other id by name");
   });
 
   it("§1 no longer instructs reading the template — the old-mechanism sentences are gone (negative pin)", () => {
