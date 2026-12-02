@@ -22,8 +22,9 @@ There is no dev server. Artifacts are static HTML opened over `file://`;
 
 ```sh
 npm test                              # vitest run — the whole suite
-npm run make-examples                 # regenerate examples/ after a template change (-- --with-geo for the map)
+npm run make-examples                 # regenerate examples/ after a template change (-- --with-geo for the map); built on scripts/forge.mjs
 npm run install:agent                 # refresh ~/.pi/agent copies after editing agents/ or resources/
+node scripts/forge.mjs check $(ls examples/*.html | grep -v index.html)   # structural validation (skip examples/index.html: empty identity by design)
 ```
 
 `factory/checks.sh` runs `npm ci --prefer-offline && npm test`.
