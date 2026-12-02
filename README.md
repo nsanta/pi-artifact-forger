@@ -114,7 +114,7 @@ In any pi session, in any project — the full phrase reference lives in the [us
 - Invented data is badged `Sample Data`; estimates are badged `Estimates`.
 - Diagram look: `classic` default, `handDrawn` (seeded) for explainers, `neo` for dashboards — same Mermaid source either way.
 - The Document Kit is self-inert: its CSS is scoped under `.doc` and its JS no-ops without a `.doc` element, so stripping it from dashboard artifacts is optional. Its marker comments (`GENRE:DASHBOARD STARTER`, `GENRE:DOCUMENT KIT`) are contract-internal — artifacts display them with the `GENRE·…` variant (middle dot).
-- Projects with a pre-v4 bootstrapped `_template.html`: generating a document artifact there inline-appends the kit into the artifact (the project template is never edited); artifacts from pre-v4 templates print with the old print mode (no cover, sheets or running header). Upgrade the template by full re-bootstrap: delete `artifacts/_template.html` and let the agent re-copy the canonical.
+- Projects with a pre-v4 bootstrapped `_template.html`: generating a document artifact there inline-appends the kit into the artifact (the project template is never edited); artifacts from pre-v4 templates print with the old print mode (no cover, sheets or running header). Upgrade the template by full re-bootstrap: delete `artifacts/_template.html` and generate again — the next `forge build` re-bootstraps it from the canonical.
 
 ## Relationship to pi-elephant-goldfish
 
