@@ -228,7 +228,7 @@ function validateSpec(spec) {
   if (typeof diagrams !== "object" || Array.isArray(diagrams)) throw new Error("spec.diagrams: must be an object of {id: mermaid source}");
   for (const [key, value] of Object.entries(diagrams)) {
     // an unquoted key such as `review-process:` is a syntax error that kills the whole shared script, and check does not parse JS
-    if (!JS_IDENTIFIER.test(key)) throw new Error("spec.diagrams." + key + ": the id must be a JS identifier (letters, digits, _), it becomes a key of MERMAID_DIAGRAMS — e.g. reviewProcess");
+    if (!JS_IDENTIFIER.test(key)) throw new Error("spec.diagrams." + key + ": the id must be a JS identifier (letters, digits, _, starting with a letter or _), it becomes a key of MERMAID_DIAGRAMS — e.g. reviewProcess");
     if (typeof value !== "string" || !value.trim()) throw new Error("spec.diagrams." + key + ": a non-empty mermaid source");
   }
   if (spec.extraScripts !== undefined && (!Array.isArray(spec.extraScripts) || spec.extraScripts.some((t) => typeof t !== "string"))) {

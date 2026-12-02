@@ -328,16 +328,18 @@ describe("forge build", () => {
 
   it("requires a diagram id to be a JS identifier — an unquoted `review-process` key was a SyntaxError that killed the shared script while check printed ok", () => {
     const flow = "flowchart LR\n  A --> B";
-    // the CLI rejects the id by name before anything is written (not even the bootstrap); the camelCase form builds
+    // the CLI rejects the id by name before anything is written (not even the bootstrap): a hyphen, and a leading digit; the camelCase form builds
     const dir = tmp();
-    const bad = join(dir, "spec.json");
-    writeFileSync(bad, JSON.stringify({ ...BASE_SPEC, diagrams: { "review-process": flow } }));
     const never = join(dir, "never.html");
-    const rejected = run(["build", "--project", dir, "--spec", bad, "--body", join(FIXTURES, "dataset-explorer-spend.body.html"), "--out", never]);
-    expect(rejected.status).toBe(1);
-    expect(rejected.stderr).toContain("spec.diagrams.review-process: the id must be a JS identifier");
-    expect(existsSync(never)).toBe(false);
-    expect(existsSync(join(dir, "artifacts"))).toBe(false);
+    for (const id of ["review-process", "1flow"]) {
+      const bad = join(dir, "spec-" + id + ".json");
+      writeFileSync(bad, JSON.stringify({ ...BASE_SPEC, diagrams: { [id]: flow } }));
+      const rejected = run(["build", "--project", dir, "--spec", bad, "--body", join(FIXTURES, "dataset-explorer-spend.body.html"), "--out", never]);
+      expect(rejected.status, id).toBe(1);
+      expect(rejected.stderr, id).toContain("spec.diagrams." + id + ": the id must be a JS identifier (letters, digits, _, starting with a letter or _)");
+      expect(existsSync(never), id).toBe(false);
+      expect(existsSync(join(dir, "artifacts")), id).toBe(false);
+    }
     const good = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, diagrams: { reviewProcess: flow } }, TINY_BODY));
     expect(good.result.status, good.result.stderr).toBe(0);
     expect(good.html).toContain("      reviewProcess: `\n" + flow + "\n      `");
