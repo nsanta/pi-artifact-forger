@@ -266,9 +266,10 @@ describe("gantt colours through Mermaid's hooks (contract v5)", () => {
       expect(css[`.done${n}`]?.["fill-opacity"]).toBe("0.4");
       expect(css[`.doneCrit${n}`]?.["fill-opacity"]).toBe("0.4");
       // the active ring comes from themeVariables.activeTaskBorderColor; a crit
-      // bar keeps Mermaid's own crit stroke
-      for (const selector of [`.active${n}`, `.crit${n}`, `.activeCrit${n}`, `.doneCrit${n}`]) {
-        expect(css[selector], selector).not.toHaveProperty("stroke");
+      // bar's outline is the dashed contrast pick (pinned by the crit-cue tests)
+      expect(css[`.active${n}`], `.active${n}`).not.toHaveProperty("stroke");
+      for (const selector of [`.task${n}`, `.active${n}`, `.done${n}`]) {
+        expect(css[selector], selector).not.toHaveProperty("stroke-dasharray");
       }
       // the !important pick is scoped to labels inside their bar (.taskTextN):
       // Mermaid marks the active/done label rules !important, so a bare
@@ -304,6 +305,43 @@ describe("gantt colours through Mermaid's hooks (contract v5)", () => {
     expect(vars.taskTextDarkColor).toBe(light.text); // done labels (Mermaid's own !important rules)
     expect(vars.taskTextOutsideColor).toBe(light.text); // labels placed outside a bar
     expect(vars.activeTaskBorderColor).toBe(light.surface); // the active bar's ring
+  });
+
+  it("gives crit bars a dashed outline in the contrasting colour — a cue that does not lean on hue", () => {
+    const light = THEMES.dusk.light;
+    // dusk's fourth series is itself a red, so Mermaid's red crit stroke (≈ #ff8888,
+    // 1.3:1 on it) vanished there: the outline is the per-series contrast pick instead
+    expect(light.series[3]).toBe("#ff6361");
+    const css = ganttRules(light);
+    expect(css[".crit3"]?.stroke).toBe(light.text);
+    expect(contrast(css[".crit3"]!.stroke!, light.series[3])).toBeGreaterThan(4);
+    expect(css[".crit3"]?.["stroke-dasharray"]).toBe("4 2");
+    for (let n = 0; n < 4; n++) {
+      // full-colour crit bars: the same pick as the inside label, dashed
+      expect(css[`.crit${n}`]?.stroke).toBe(css[`.taskText${n}`]?.fill);
+      expect(css[`.activeCrit${n}`]?.stroke).toBe(css[`.taskText${n}`]?.fill);
+      // a faded bar takes the text colour, as its label does
+      expect(css[`.doneCrit${n}`]?.stroke).toBe(light.text);
+      for (const selector of [`.crit${n}`, `.activeCrit${n}`, `.doneCrit${n}`]) {
+        expect(css[selector]?.["stroke-dasharray"], selector).toBe("4 2");
+      }
+    }
+  });
+
+  it("keeps the crit cue readable on every series of every palette and mode", () => {
+    const mermaidConfig = g.mermaidConfig as (t: Theme) => Config;
+    const ganttConfig = g.ganttConfig as (base: Config, t: Theme) => Config;
+    for (const palette of Object.values(THEMES)) {
+      for (const t of [palette.light, palette.dark]) {
+        const css = rules(ganttConfig(mermaidConfig(t), t).themeCSS);
+        t.series.slice(0, 4).forEach((s, n) => {
+          for (const selector of [`.crit${n}`, `.activeCrit${n}`]) {
+            expect(contrast(css[selector]!.stroke!, s), `${selector} on ${s}`).toBeGreaterThanOrEqual(3.5);
+          }
+          expect(css[`.doneCrit${n}`]?.stroke).toBe(t.text);
+        });
+      }
+    }
   });
 
   it("always labels a bar with the better-contrasting of text and surface, never below 3.5:1, in every palette and mode", () => {

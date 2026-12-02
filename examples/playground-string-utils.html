@@ -396,17 +396,22 @@ console.warn('second sample: expected output only');</code></pre>
        and appends after its own rules — so every copy (live, print clone, SVG
        export) carries the colours and nothing is restyled after render().
        Plain and done bars are stroked in their series, done bars fade to 40 %,
-       active bars keep a ring in the surface colour and any crit bar keeps
-       Mermaid's red stroke (crit wins over the ring). The contrast pick is
-       scoped to labels inside their bar (.taskTextN): Mermaid marks the
-       active/done label rules !important, so a label placed outside a bar
-       stays in the text colour (taskTextDarkColor), whatever the bar's state. */
+       active bars keep a ring in the surface colour. A crit bar's outline is
+       dashed in the contrasting theme colour (the text colour on a faded bar):
+       a cue that does not lean on hue — Mermaid's red crit stroke vanished on
+       dusk's fourth series, which is itself a red — and it wins over the ring.
+       The contrast pick is scoped to labels inside their bar (.taskTextN):
+       Mermaid marks the active/done label rules !important, so a label placed
+       outside a bar stays in the text colour (taskTextDarkColor), whatever the
+       bar's state. */
     function ganttConfig(base, t) {
       const themeCSS = t.series.slice(0, 4).map((series, n) => {
         const label = barLabel(series, t);
         return `.task${n},.active${n},.crit${n},.activeCrit${n}{fill:${series}}` +
                `.task${n},.done${n}{stroke:${series}}` +
                `.done${n},.doneCrit${n}{fill:${series};fill-opacity:0.4}` +
+               `.crit${n},.activeCrit${n}{stroke:${label};stroke-dasharray:4 2}` +
+               `.doneCrit${n}{stroke:${t.text};stroke-dasharray:4 2}` +
                `.taskText${n}{fill:${label}}` +
                `.taskText${n}.activeText${n},.taskText${n}.activeCritText${n}{fill:${label}!important}`;
       }).join('');
@@ -432,7 +437,7 @@ console.warn('second sample: expected output only');</code></pre>
     /* Contract v5: the config one diagram renders under. Anything but a gantt
        gets exactly mermaidConfig(theme), so gantt-only keys never reach another
        diagram's SVG. A gantt's useWidth is the fit's available width for its
-       stage (see computeFit): Mermaid sizes a gantt from the window otherwise,
+       stage (see computeFit; floored at GANTT_MIN_WIDTH): Mermaid sizes a gantt from the window otherwise,
        so its natural width tracked the viewport instead of the stage. Without
        a stage, or with a zero width, Mermaid's default applies. */
     function diagramConfig(theme, id) {

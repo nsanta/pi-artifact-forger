@@ -43,7 +43,7 @@ State the chosen genre in your one-line return summary so the delegator can redi
   - **Mermaid 11.4.1 gotchas** (rule → fix):
     - `;` ends a statement in state diagrams even inside quoted text — `State : "health window; auto-revert"` is a parse error → never use `;` in state descriptions or transition labels; use `—` or `,`.
     - Gantt bars are palette-coloured by the shared script, section N → series N (contract `v5`) → authors add no per-`.taskN` CSS.
-    - Gantt natural width is pinned by the shared script from its stage (contract `v5`) → authors add no `useWidth`.
+    - Gantt natural width is pinned by the shared script from its stage, 500 px at the smallest (contract `v5`) → authors add no `useWidth`.
     - Width-bound architecture diagram → `rankSpacing` (e.g. 25) through the diagram's frontmatter `config:flowchart` (frontmatter merges over the kit config; the closing `---` stays un-indented).
     - Historical plan gantt → the inline statement `todayMarker off` (frontmatter `config.gantt` is ignored by the gantt renderer); nested subgraph `direction` lays out badly → do not rely on it.
 - **Component selection rule** (mirrors the mermaid-look guidance): static illustration → Mermaid figure; interactive exploration of node-link data → `graph-stage` (cytoscape); animated / physical / 3D demonstration → `webgl-stage` scene (three.js); discrete-event walkthrough → `sm-sim`. When two fit, prefer the lighter one that satisfies the request.
