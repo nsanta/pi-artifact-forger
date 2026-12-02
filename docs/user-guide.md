@@ -273,6 +273,7 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 | Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
 | Regenerate the three reference PDFs in `examples/pdf/` | `PYTHON_BIN=<python with Playwright> npm run make:pdf` |
 | Export any artifact to PDF | `python3 scripts/export_pdf.py <artifact.html> [--out-dir DIR]` or `/export-pdf` in a session |
+| Verify an artifact renders (headless Chrome/Chromium) | `node scripts/check-render.mjs artifacts/<name>.html` (`--json`, `--viewport N`) |
 | Upgrade a project's design contract | Delete `artifacts/_template.html`, generate an artifact, let the agent re-copy the canonical |
 
 Where things live after `npm run install:agent`:
@@ -281,3 +282,26 @@ Where things live after `npm run install:agent`:
 - Canonical template: `~/.pi/agent/artifact-forger/_template.html`
 - Everything else stays in the package (skill ships with pi packages; examples
   and design docs live in the repository).
+
+### Verifying an artifact
+
+`node scripts/check-render.mjs artifacts/<name>.html` opens the artifact headless in a Chrome or Chromium that is already on the machine and prints one compact block with what a reader would see:
+
+```text
+render check  artifacts/plan.html
+browser       Google Chrome 158.0.8127.36 · viewport 1280×800 · 2.0 s
+console       0 errors · 0 warnings
+diagrams      1
+  gantt   rendered · viewBox 1265×196 · applied 702×109 · fit 0.56 · text 7.2 px · WARN fit < 0.6
+doc           TOC 8 entries · scrollspy ok · Ctrl+K palette ok
+identity      title "Platform Roadmap — H1 2027" · stamp "2026-11-24" · footer "Source: docs/plan.md"
+print         data-print-ready true · light clones 1/1
+OK
+```
+
+- `--json` prints the same facts as one JSON object; `--viewport N` renders at another width (default `1280`, the height is fixed at 800).
+- What is checked: console errors and warnings (only the Tailwind Play CDN production notice is filtered), every Mermaid holder — rendered or not, SVG viewBox against the applied size, the fit and the estimated text size (warnings below fit 0.6 or 9 px text, and for an SVG stuck at the browser's 300 px default) —, Chart.js canvases (instance mounted, container height), and for document genres the TOC entry count, the scrollspy and the `Ctrl+K` palette; then the print identity on `<html>` and the light clones a print job would use.
+- Exit codes: `0` ok or skipped, `1` failures (a console error or uncaught exception, an unrendered diagram, a boot that did not complete, a needed library that did not load, an unresponsive page), `2` usage.
+- The browser is detected — `$PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, then `google-chrome` / `chromium` / `chromium-browser` / `chrome` on `PATH`, then Playwright's cached Chromium; the next one is tried when one fails to start — and never installed. Without one the check skips with a notice.
+- The artifact needs network for its pinned CDNs: when they are unreachable the check skips with a notice (`render check skipped: CDN unreachable (…)`) instead of reporting every diagram as unrendered.
+- The artifact file is never modified: the browser opens it over `file://` with a fresh profile in a temp directory that is removed afterwards.
