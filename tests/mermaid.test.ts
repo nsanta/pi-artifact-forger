@@ -111,7 +111,7 @@ function contrast(a: string, b: string) {
 
 afterEach(() => {
   document.body.innerHTML = "";
-  for (const name of ["state", "THEMES", "getActiveTheme", "MERMAID_DIAGRAMS", "mermaid", "renderAllMermaid", "diagramConfig", "ganttConfig"]) {
+  for (const name of ["state", "THEMES", "getActiveTheme", "MERMAID_DIAGRAMS", "mermaid", "renderAllMermaid", "diagramConfig", "ganttConfig", "mermaidConfig", "luminance", "barLabel"]) {
     delete g[name];
   }
   vi.restoreAllMocks();
@@ -202,6 +202,24 @@ describe("per-diagram config (contract v5)", () => {
         expect(config, id).toHaveProperty("themeCSS");
       }
     }
+  });
+
+  // Round 2 (review-ui #1): the floor keeps the time axis readable in a phone's
+  // stage — Mermaid spaces ticks from the date range alone, so a 308 px layout
+  // collided them by 18–21 px and left a third of the stage empty.
+  it.each([
+    [340, 500], // phone: a 390 px window
+    [531, 500], // just below the floor's edge
+    [532, 500], // the edge itself: 532 - 32 = 500
+    [533, 501],
+    [734, 702], // desktop: the fit's available width, unchanged by the floor
+  ])("lays a gantt in a %i px stage out at %i SVG px", async (clientWidth, expected) => {
+    load({ gantt: GANTT }, () => "gantt", THEMES.dusk.dark);
+    document.body.innerHTML = '<div class="diagram-stage"><div id="mermaid-gantt"></div></div>';
+    stageWidth(document.querySelector(".diagram-stage")!, clientWidth);
+    await (g.renderAllMermaid as () => Promise<void>)();
+    expect(renders).toHaveLength(2);
+    for (const { config } of renders) expect(config.gantt).toEqual({ useWidth: expected });
   });
 
   it("hands the source to render() verbatim and detects the type through mermaid.detectType", async () => {

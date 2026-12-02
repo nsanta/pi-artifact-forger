@@ -455,6 +455,13 @@ flowchart TD
       };
     }
 
+    /* A gantt never lays out narrower than this (SVG px), whatever its stage:
+       Mermaid spaces the time axis from the date range alone, so in a phone's
+       stage the tick labels collide and the diagram no longer fills it — the
+       fit downscales the whole gantt instead. Stages from 532 px up always
+       take their own width. */
+    const GANTT_MIN_WIDTH = 500;
+
     /* Contract v5: the config one diagram renders under. Anything but a gantt
        gets exactly mermaidConfig(theme), so gantt-only keys never reach another
        diagram's SVG. A gantt's useWidth is the fit's available width for its
@@ -465,7 +472,8 @@ flowchart TD
       const base = mermaidConfig(theme);
       if (mermaid.detectType(MERMAID_DIAGRAMS[id].trim()) !== 'gantt') return base;
       const stage = document.getElementById(`mermaid-${id}`)?.closest('.diagram-stage');
-      const useWidth = stage ? Math.max(0, stage.clientWidth - 32) : 0;  // the fit's allowance, as in computeFit
+      const width = stage ? stage.clientWidth : 0;
+      const useWidth = width > 0 ? Math.max(width - 32, GANTT_MIN_WIDTH) : 0;  // the fit's allowance, as in computeFit
       return {
         ...ganttConfig(base, theme),
         ...(useWidth > 0 ? { gantt: { useWidth } } : {})
