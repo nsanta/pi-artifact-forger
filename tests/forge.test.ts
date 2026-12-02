@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHART_TAG, END, KIT_END, KIT_START, MERMAID_TAG, START, build, check } from "../scripts/forge.mjs";
+import { CHART_TAG, END, KIT_END, KIT_START, MERMAID_TAG, START, build, check, setDiagrams } from "../scripts/forge.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FORGE = resolve(ROOT, "scripts/forge.mjs");
@@ -324,6 +324,28 @@ describe("forge build", () => {
     const defaulted = build({ project: p.dir, spec: p.spec, body: p.body });
     expect(defaulted.out).toBe(join(p.dir, "artifacts", "cost-1m-check-now.html"));
     expect(read(defaulted.out)).toContain("<title>" + title + "</title>");
+  });
+
+  it("requires a diagram id to be a JS identifier — an unquoted `review-process` key was a SyntaxError that killed the shared script while check printed ok", () => {
+    const flow = "flowchart LR\n  A --> B";
+    // the CLI rejects the id by name before anything is written (not even the bootstrap); the camelCase form builds
+    const dir = tmp();
+    const bad = join(dir, "spec.json");
+    writeFileSync(bad, JSON.stringify({ ...BASE_SPEC, diagrams: { "review-process": flow } }));
+    const never = join(dir, "never.html");
+    const rejected = run(["build", "--project", dir, "--spec", bad, "--body", join(FIXTURES, "dataset-explorer-spend.body.html"), "--out", never]);
+    expect(rejected.status).toBe(1);
+    expect(rejected.stderr).toContain("spec.diagrams.review-process: the id must be a JS identifier");
+    expect(existsSync(never)).toBe(false);
+    expect(existsSync(join(dir, "artifacts"))).toBe(false);
+    const good = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, diagrams: { reviewProcess: flow } }, TINY_BODY));
+    expect(good.result.status, good.result.stderr).toBe(0);
+    expect(good.html).toContain("      reviewProcess: `\n" + flow + "\n      `");
+    // a direct caller of setDiagrams still gets a literal that parses: the id becomes a quoted key
+    const block = /const MERMAID_DIAGRAMS = \{[\s\S]*?\n    \};/.exec(setDiagrams(TEMPLATE, { "review-process": flow, flow }))![0];
+    expect(block).toContain('      "review-process": `\n' + flow + "\n      `");
+    expect(block).toContain("      flow: `\n" + flow + "\n      `");
+    expect(new Function(block + "\nreturn Object.keys(MERMAID_DIAGRAMS);")()).toEqual(["review-process", "flow"]);
   });
 
   it("places a dashboard body between the starter markers and keeps the starter verbatim without one", () => {

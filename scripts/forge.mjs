@@ -66,6 +66,10 @@ export function setHeader(out, { title, badge, subtitle }) {
     .replace(HEADER_SUBTITLE, () => subtitle);
 }
 
+// A diagram id becomes a key of the MERMAID_DIAGRAMS object literal, so it must be a
+// JS identifier; setDiagrams quotes any other id (direct callers) so the literal still parses
+const JS_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 export function setDiagrams(out, diagrams) {
   const dedent = (src) => {
     const lines = src.replace(/^\n+/, "").replace(/\s+$/, "").split("\n");
@@ -74,7 +78,7 @@ export function setDiagrams(out, diagrams) {
   };
   const re = /const MERMAID_DIAGRAMS = \{[\s\S]*?\n    \};/;
   const entries = Object.entries(diagrams)
-    .map(([id, src]) => "      " + id + ": `\n" + dedent(src) + "\n      `")
+    .map(([id, src]) => "      " + (JS_IDENTIFIER.test(id) ? id : JSON.stringify(id)) + ": `\n" + dedent(src) + "\n      `")
     .join(",\n");
   if (!re.test(out)) throw new Error("MERMAID_DIAGRAMS block not found");
   return out.replace(re, () => "const MERMAID_DIAGRAMS = {\n" + entries + "\n    };");
@@ -223,6 +227,8 @@ function validateSpec(spec) {
   const diagrams = spec.diagrams ?? {};
   if (typeof diagrams !== "object" || Array.isArray(diagrams)) throw new Error("spec.diagrams: must be an object of {id: mermaid source}");
   for (const [key, value] of Object.entries(diagrams)) {
+    // an unquoted key such as `review-process:` is a syntax error that kills the whole shared script, and check does not parse JS
+    if (!JS_IDENTIFIER.test(key)) throw new Error("spec.diagrams." + key + ": the id must be a JS identifier (letters, digits, _), it becomes a key of MERMAID_DIAGRAMS — e.g. reviewProcess");
     if (typeof value !== "string" || !value.trim()) throw new Error("spec.diagrams." + key + ": a non-empty mermaid source");
   }
   if (spec.extraScripts !== undefined && (!Array.isArray(spec.extraScripts) || spec.extraScripts.some((t) => typeof t !== "string"))) {
