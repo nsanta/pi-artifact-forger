@@ -430,8 +430,8 @@
        series N (a fifth section repeats the first colour). Delivered through
        Mermaid's own hooks — themeVariables for the one-colour-per-theme keys,
        themeCSS for the per-series rules, which Mermaid scopes under the SVG id
-       and appends after its own rules — so every copy (live, print clone, SVG
-       export) carries the colours and nothing is restyled after render().
+       and appends after its own rules — so every copy (live, print clone, the
+       SVG export) carries the colours and nothing is restyled after render().
        Plain and done bars are stroked in their series, done bars fade to 40 %,
        active bars keep a ring in the surface colour. A crit bar's outline is
        dashed in the contrasting theme colour (the text colour on a faded bar):
@@ -474,9 +474,10 @@
     /* Contract v5: the config one diagram renders under. Anything but a gantt
        gets exactly mermaidConfig(theme), so gantt-only keys never reach another
        diagram's SVG. A gantt's useWidth is the fit's available width for its
-       stage (see computeFit; floored at GANTT_MIN_WIDTH): Mermaid sizes a gantt from the window otherwise,
-       so its natural width tracked the viewport instead of the stage. Without
-       a stage, or with a zero width, Mermaid's default applies. */
+       stage (see computeFit; floored at GANTT_MIN_WIDTH): Mermaid sizes a gantt
+       from the window otherwise, so its natural width tracked the viewport
+       instead of the stage. Without a stage, or with a zero width, Mermaid's
+       default applies. */
     function diagramConfig(theme, id) {
       const base = mermaidConfig(theme);
       if (mermaid.detectType(MERMAID_DIAGRAMS[id].trim()) !== 'gantt') return base;
