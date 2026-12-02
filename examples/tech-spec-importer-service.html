@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-breaks="h2" data-theme="light">
 <head>
-  <!-- contract:artifact-forger v4 -->
+  <!-- contract:artifact-forger v5 -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Importer Service — Tech Spec</title>
@@ -408,12 +408,82 @@ flowchart LR
       };
     }
 
+    /* WCAG relative luminance of a #rrggbb colour. */
+    function luminance(hex) {
+      const [r, g, b] = hex.slice(1).match(/.{2}/g).map((pair) => parseInt(pair, 16) / 255)
+        .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    /* Label inside a full-colour gantt bar: of the theme's text and surface
+       colours, the one that contrasts more with the bar (WCAG ratio). */
+    function barLabel(series, t) {
+      const l = luminance(series);
+      const contrast = (hex) => {
+        const o = luminance(hex);
+        return (Math.max(l, o) + 0.05) / (Math.min(l, o) + 0.05);
+      };
+      return contrast(t.text) >= contrast(t.surface) ? t.text : t.surface;
+    }
+
+    /* Contract v5: gantt bars in the palette's series. Mermaid suffixes every
+       bar and label class with its section index mod 4, so section N takes
+       series N (a fifth section repeats the first colour). Delivered through
+       Mermaid's own hooks — themeVariables for the one-colour-per-theme keys,
+       themeCSS for the per-series rules, which Mermaid scopes under the SVG id
+       and appends after its own rules — so every copy (live, print clone, SVG
+       export) carries the colours and nothing is restyled after render().
+       Plain and done bars are stroked in their series, done bars fade to 40 %,
+       active bars keep a ring in the surface colour and any crit bar keeps
+       Mermaid's red stroke (crit wins over the ring). The contrast pick is
+       scoped to labels inside their bar (.taskTextN): Mermaid marks the
+       active/done label rules !important, so a label placed outside a bar
+       stays in the text colour (taskTextDarkColor), whatever the bar's state. */
+    function ganttConfig(base, t) {
+      const themeCSS = t.series.slice(0, 4).map((series, n) => {
+        const label = barLabel(series, t);
+        return `.task${n},.active${n},.crit${n},.activeCrit${n}{fill:${series}}` +
+               `.task${n},.done${n}{stroke:${series}}` +
+               `.done${n},.doneCrit${n}{fill:${series};fill-opacity:0.4}` +
+               `.taskText${n}{fill:${label}}` +
+               `.taskText${n}.activeText${n},.taskText${n}.activeCritText${n}{fill:${label}!important}`;
+      }).join('');
+      return {
+        ...base,
+        themeVariables: {
+          ...base.themeVariables,
+          taskTextOutsideColor: t.text,     // any label placed outside a bar
+          taskTextDarkColor: t.text,        // Mermaid's !important label rules: the faded (done) labels
+          activeTaskBorderColor: t.surface  // the active bar's ring
+        },
+        themeCSS
+      };
+    }
+
+    /* Contract v5: the config one diagram renders under. Anything but a gantt
+       gets exactly mermaidConfig(theme), so gantt-only keys never reach another
+       diagram's SVG. A gantt's useWidth is the fit's available width for its
+       stage (see computeFit): Mermaid sizes a gantt from the window otherwise,
+       so its natural width tracked the viewport instead of the stage. Without
+       a stage, or with a zero width, Mermaid's default applies. */
+    function diagramConfig(theme, id) {
+      const base = mermaidConfig(theme);
+      if (mermaid.detectType(MERMAID_DIAGRAMS[id].trim()) !== 'gantt') return base;
+      const stage = document.getElementById(`mermaid-${id}`)?.closest('.diagram-stage');
+      const useWidth = stage ? Math.max(0, stage.clientWidth - 32) : 0;  // the fit's allowance, as in computeFit
+      return {
+        ...ganttConfig(base, theme),
+        ...(useWidth > 0 ? { gantt: { useWidth } } : {})
+      };
+    }
+
     /* PRINT-MODE v4: every diagram renders twice — the live SVG and a
        light-theme clone inside .diagram-print (hidden on screen, shown in
        print). The clone exists BEFORE any print event, so printing never
        waits on an async re-render (the old beforeprint re-render raced the
        print snapshot). Re-rendered on every theme:change; clones keep their
-       natural size and are never touched by the zoom controller. */
+       natural size and are never touched by the zoom controller. Each render
+       is preceded by an initialize for that diagram alone (diagramConfig). */
     async function renderAllMermaid() {
       const root = document.documentElement;
       root.setAttribute('data-print-ready', 'false');
@@ -434,6 +504,7 @@ flowchart LR
           holder.parentNode.insertBefore(clone, holder.nextSibling);
         }
         try {
+          mermaid.initialize(diagramConfig(THEMES[state.palette].light, id));
           const { svg } = await mermaid.render(`svg-print-${id}-${Date.now()}`, MERMAID_DIAGRAMS[id].trim());
           clone.innerHTML = svg;
           holder.classList.add('has-print-clone');
@@ -446,6 +517,7 @@ flowchart LR
       mermaid.initialize(mermaidConfig(getActiveTheme()));
       for (const id of entries) {
         const el = document.getElementById(`mermaid-${id}`);
+        mermaid.initialize(diagramConfig(getActiveTheme(), id));
         const { svg } = await mermaid.render(`svg-${id}-${Date.now()}`, MERMAID_DIAGRAMS[id].trim());
         el.innerHTML = svg;
         /* kit functions may be absent on dashboards that stripped the kit */

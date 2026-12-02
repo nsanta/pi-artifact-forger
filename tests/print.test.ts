@@ -129,6 +129,8 @@ describe("PRINT-MODE v4 shared handlers", () => {
     const inits: { themeVariables: { primaryTextColor: string } }[] = [];
     g.mermaid = {
       initialize: (config: { themeVariables: { primaryTextColor: string } }) => inits.push(config),
+      // contract v5: each render asks mermaid for the diagram's type before its own initialize
+      detectType: () => "flowchart-v2",
       render: async (id: string) => ({ svg: `<svg data-render="${id}"></svg>` })
     };
     (0, eval)(mermaidSource);
@@ -157,16 +159,22 @@ describe("PRINT-MODE v4 shared handlers", () => {
     // diagrams without a host element are skipped entirely
     expect(document.querySelector('[data-print-of="missing"]')).toBeNull();
 
-    // clones are configured with the light theme, the live SVG with the active one
-    expect(inits).toHaveLength(2);
-    expect(inits[0].themeVariables.primaryTextColor).toBe(light.text);
-    expect(inits[1].themeVariables.primaryTextColor).toBe(dark.text);
+    // clones are configured with the light theme, the live SVG with the active one.
+    // Contract v5 gives every render its own initialize (per-diagram config, so
+    // gantt-only keys never reach another diagram's SVG), so an exact count is
+    // no longer the contract: the first initialize of a cycle is the light
+    // theme, the last the active one, and no light config follows a dark one.
+    const textColors = inits.map((c) => c.themeVariables.primaryTextColor);
+    expect(textColors[0]).toBe(light.text);
+    expect(textColors.at(-1)).toBe(dark.text);
+    expect(textColors.lastIndexOf(light.text)).toBeLessThan(textColors.indexOf(dark.text));
+    const perCycle = inits.length;
     expect(document.documentElement.getAttribute("data-print-ready")).toBe("true");
 
     // a theme change re-renders into the same wrappers (no duplicate clones)
     await render();
     expect(document.querySelectorAll(".diagram-print")).toHaveLength(2);
-    expect(inits).toHaveLength(4);
+    expect(inits).toHaveLength(perCycle * 2);
   });
 
   it("drops the clone when mermaid is unavailable but still reports print readiness", async () => {

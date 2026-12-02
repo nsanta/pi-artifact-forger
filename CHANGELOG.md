@@ -23,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - Template Document Kit comment now points to `tests/kit.test.ts` instead of the removed `design_draft.md`; examples regenerated (`npm run make-examples -- --with-geo`).
+- Template contract `v5` (marker `contract:artifact-forger v5`): gantt bars take the palette's series colours — section N → series N, done bars faded to 40 %, active bars ringed in the surface colour, crit bars keeping Mermaid's red stroke, inside labels contrast-picked per series — and a gantt's natural width is pinned to its stage (`gantt.useWidth`) instead of the window. Both go through Mermaid's own theming hooks (`themeVariables`, `themeCSS`) under a per-diagram `initialize`, so the live SVG, the print clone and the SVG export all carry them and non-gantt diagrams are unchanged. `agents/artifact-forger.md` gains a Mermaid 11.4.1 gotchas checklist; pinned by the new `tests/mermaid.test.ts`, and the clone test in `tests/print.test.ts` asserts the first/last theme per cycle instead of an `initialize` count (every render now has its own `initialize`).
 
 ### Fixed
 
