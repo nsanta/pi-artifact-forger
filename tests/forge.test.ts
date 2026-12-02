@@ -28,7 +28,7 @@ interface Project {
   authoring?: string;
 }
 
-const STALE_NOTICE = "stale template v3 (canonical v4) · prints with the old print mode";
+const STALE_NOTICE = "stale template v3 (canonical v5) · prints with the old print mode";
 const BASE_SPEC = {
   genre: "report",
   title: "Tiny Report",
@@ -96,7 +96,7 @@ function buildIn(projectDir: string, p: Project, out = join(p.dir, "out.html")) 
 function staleProject(template: string) {
   const dir = tmp();
   mkdirSync(join(dir, "artifacts"));
-  writeFileSync(join(dir, "artifacts", "_template.html"), template.replace("contract:artifact-forger v4", "contract:artifact-forger v3"));
+  writeFileSync(join(dir, "artifacts", "_template.html"), template.replace("contract:artifact-forger v5", "contract:artifact-forger v3"));
   return dir;
 }
 
@@ -156,8 +156,8 @@ describe("forge build", () => {
     ]);
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(out).equals(readFileSync(resolve(ROOT, "examples/dataset-explorer-spend.html")))).toBe(true);
-    expect(result.stdout).toContain("wrote " + out + " (100639 bytes)");
-    expect(result.stdout).toContain("contract:artifact-forger v4");
+    expect(result.stdout).toContain("wrote " + out + " (105349 bytes)");
+    expect(result.stdout).toContain("contract:artifact-forger v5");
     expect(result.stdout).toContain("chart.js@4.4.7 stripped · mermaid@11.4.1 stripped · lucide@0.460.0 kept");
     expect(result.stdout).toContain("bootstrapped");
   });
@@ -249,7 +249,7 @@ describe("forge build", () => {
     expect(built.html!.slice(built.html!.indexOf(KIT_START), built.html!.indexOf(KIT_END) + KIT_END.length)).toBe(KIT_BLOCK);
     expect(built.html).toContain("<script>\nconsole.log('authoring');\n</script>\n  " + KIT_START);
     expect(built.html).toContain("contract:artifact-forger v3");
-    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(noKit.replace("contract:artifact-forger v4", "contract:artifact-forger v3"));
+    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(noKit.replace("contract:artifact-forger v5", "contract:artifact-forger v3"));
 
     // kit kept but modified: a sentinel inside it is swapped for the canonical block
     const sentinelKit = TEMPLATE.replace(KIT_START, KIT_START + "\n  <!-- sentinel -->");
@@ -287,7 +287,7 @@ describe("forge build", () => {
     expect(stale.result.stdout).toContain('warning: <html lang="en" not found');
     expect(stale.result.stdout.match(/warning:/g)).toHaveLength(2);
     expect(stale.html).not.toContain('name="artifact-date"');
-    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(preV4.replace("contract:artifact-forger v4", "contract:artifact-forger v3"));
+    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(preV4.replace("contract:artifact-forger v5", "contract:artifact-forger v3"));
 
     // the same gaps on a current base are errors
     const currentDir = tmp();
@@ -540,7 +540,7 @@ describe("forge check", () => {
   it("passes on every example, reporting its contract version; the gallery fails on identity only", () => {
     const result = run(["check", ...examples]);
     expect(result.stderr).toBe("");
-    expect(result.stdout.split("\n").filter(Boolean)).toEqual(examples.map((file) => file + ": ok (contract v4)"));
+    expect(result.stdout.split("\n").filter(Boolean)).toEqual(examples.map((file) => file + ": ok (contract v5)"));
     expect(result.status).toBe(0);
     const gallery = run(["check", "examples/index.html"]);
     expect(gallery.status).toBe(1);
@@ -596,8 +596,8 @@ describe("forge check", () => {
     expect(mixed.map((entry: { file: string }) => entry.file)).toEqual([bad, good]);
     expect(mixed.map((entry: { passed: boolean }) => entry.passed)).toEqual([false, true]);
     expect(mixed[1].failures).toEqual([]);
-    expect(mixed[1].contract).toBe("v4");
-    expect(run(["check", bad, good]).stdout).toContain(good + ": ok (contract v4)");
+    expect(mixed[1].contract).toBe("v5");
+    expect(run(["check", bad, good]).stdout).toContain(good + ": ok (contract v5)");
   });
 
   it("gives an artifact with omitted end tags the same verdict as its well-formed twin", () => {

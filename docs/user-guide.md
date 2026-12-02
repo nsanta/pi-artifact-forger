@@ -1,7 +1,7 @@
 # User guide
 
 Everything you can ask for and everything you get. This guide covers the
-package as of 0.4.0 (contract `artifact-forger v4`).
+package as of 0.4.0 (contract `artifact-forger v5`).
 
 ---
 
@@ -73,8 +73,9 @@ is a projection for review."*
 The first artifact in a project copies the canonical template to
 `artifacts/_template.html`. That file is the versioned design contract — it is
 never edited by the agent, and it carries a version marker
-(`contract:artifact-forger v4` — v4 added PRINT-MODE v4: sheets, running
-header/footer, covers, identity, and the PDF export).
+(`contract:artifact-forger v5` — v4 added PRINT-MODE v4: sheets, running
+header/footer, covers, identity, and the PDF export; v5 palette-colours gantt
+bars and pins a gantt's width to its stage).
 
 - If your project's copy predates the marker (stale), document-genre artifacts
   still work: the agent embeds the current kit into the generated artifact and
