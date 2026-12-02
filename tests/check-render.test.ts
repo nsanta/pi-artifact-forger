@@ -1,10 +1,10 @@
 // Tests for scripts/check-render.mjs. The unit coverage — usage exits, the console
-// filter, the diagram thresholds, the result builder and the forced no-browser
-// skip — needs neither a browser nor the network. The end-to-end block is skipped
-// unless a browser is detected and the pinned CDNs are reachable, because the
-// artifacts are CDN-dependent by contract (pattern of tests/export.test.ts).
+// filter, the diagram thresholds, the result builder, the forced no-browser skip
+// and the cleanup — needs neither a browser nor the network. The end-to-end block is
+// skipped unless a browser is detected and the pinned CDNs are reachable, because
+// the artifacts are CDN-dependent by contract (pattern of tests/export.test.ts).
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,15 +17,57 @@ const TEST_TIMEOUT = 60_000; // vitest's default is 5 s; the boot wait alone is 
 const CDN = "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js";
 const EXPORTS = ["renderCheck", "findBrowser", "UsageError", "filterConsole", "assessDiagram", "buildResult"];
 
-const run = (args: string[], env: Record<string, string | undefined> = {}) =>
-  spawnSync(process.execPath, [SCRIPT, ...args], { cwd: ROOT, encoding: "utf8", timeout: TEST_TIMEOUT, env: { ...process.env, ...env } });
-
 const scratch = mkdtempSync(join(tmpdir(), "artifact-forger-render-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
+// Every spawned run gets a private temp dir, so the leftover check below only ever
+// sees this file's own profiles, whoever else is rendering on the machine. (Chrome
+// drops its own scratch files — shared-memory snapshots, download staging — there too;
+// only the script's profiles are its responsibility.)
+const TMP = join(scratch, "tmp");
+mkdirSync(TMP);
+const ENV: Record<string, string> = { ...process.env, TMPDIR: TMP };
+const run = (args: string[], env: Record<string, string | undefined> = {}) =>
+  spawnSync(process.execPath, [SCRIPT, ...args], { cwd: ROOT, encoding: "utf8", timeout: TEST_TIMEOUT, env: { ...ENV, ...env } });
+const profiles = () => readdirSync(TMP).filter((name) => name.startsWith("artifact-forger-check-"));
+
 // No browser anywhere: no PATH, an empty Playwright cache, the env var unset.
-const NO_BROWSER: Record<string, string | undefined> = { PATH: "", PLAYWRIGHT_BROWSERS_PATH: scratch, PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: undefined };
-const tempProfiles = () => readdirSync(tmpdir()).filter((name) => name.startsWith("artifact-forger-check-"));
+const NO_BROWSER: Record<string, string | undefined> = { PATH: "", PLAYWRIGHT_BROWSERS_PATH: join(scratch, "no-cache"), PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: undefined };
+
+// A fake browser on the DevTools pipe transport: answers Browser.getVersion, exits
+// on Browser.close, rejects every other command — and leaves a helper behind that
+// keeps writing into its profile dir, as a straggler Chrome helper would.
+const FAKE_BROWSER = `#!${process.execPath}
+import { spawn } from "node:child_process";
+import { readSync, writeSync } from "node:fs";
+const profile = process.argv.find((a) => a.startsWith("--user-data-dir=")).slice("--user-data-dir=".length);
+spawn(process.execPath, ["-e", \`
+  const fs = require("node:fs");
+  setInterval(() => { try { fs.mkdirSync(process.argv[1] + "/Default", { recursive: true }); fs.writeFileSync(process.argv[1] + "/Default/late", "late writer"); } catch {} }, 20);
+  setTimeout(() => process.exit(0), 8000);
+\`, profile], { stdio: "ignore" });
+let buffered = Buffer.alloc(0);
+const chunk = Buffer.alloc(65536);
+for (;;) {
+  let n;
+  try { n = readSync(3, chunk, 0, chunk.length); } catch { break; }
+  if (n === 0) break;
+  buffered = Buffer.concat([buffered, chunk.subarray(0, n)]);
+  let index;
+  while ((index = buffered.indexOf(0)) !== -1) {
+    const raw = buffered.subarray(0, index).toString();
+    buffered = buffered.subarray(index + 1);
+    let message;
+    try { message = JSON.parse(raw); } catch { continue; }
+    const reply =
+      message.method === "Browser.getVersion"
+        ? { id: message.id, result: { product: "Chrome/0.0.0.0" } }
+        : { id: message.id, error: { code: -32601, message: message.method + " is not implemented by the fake browser" } };
+    writeSync(4, JSON.stringify(reply) + "\\0");
+    if (message.method === "Browser.close") process.exit(0);
+  }
+}
+`;
 
 describe("scripts/check-render.mjs — usage", () => {
   it("exits 2 with error: and a usage line on stderr, and nothing on stdout — with or without --json", () => {
@@ -349,7 +391,7 @@ describe("scripts/check-render.mjs — without a browser", () => {
     expect(text.stdout).toBe("");
     expect(text.stderr.trim().split("\n")).toEqual([
       "render check skipped: no browser found (looked for $PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, google-chrome, chromium, chromium-browser, chrome on PATH, Playwright Chromium under " +
-        scratch +
+        join(scratch, "no-cache") +
         ")",
     ]);
     const json = run(["examples/report-sprint-42.html", "--json"], NO_BROWSER);
@@ -362,17 +404,33 @@ describe("scripts/check-render.mjs — without a browser", () => {
   });
 
   it("importing the module launches nothing and writes nothing", () => {
-    const before = tempProfiles();
+    const before = profiles();
     const script =
       "import cp from 'node:child_process'; import { syncBuiltinESMExports } from 'node:module';" +
       "cp.spawn = () => { throw new Error('spawned'); }; syncBuiltinESMExports();" +
       "const m = await import('./scripts/check-render.mjs');" +
       `console.log(${JSON.stringify(EXPORTS)}.every((k) => k in m), m.findBrowser().length === 0, typeof m.renderCheck);`;
-    const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...process.env, ...NO_BROWSER } });
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...ENV, ...NO_BROWSER } });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.trim()).toBe("true true function");
-    expect(tempProfiles()).toEqual(before);
+    expect(profiles()).toEqual(before);
   });
+});
+
+describe("scripts/check-render.mjs — cleanup", () => {
+  it("removes the temp profile, and a helper that outlives the browser cannot bring it back", async () => {
+    const fake = join(scratch, "fake-chrome.mjs");
+    writeFileSync(fake, FAKE_BROWSER);
+    chmodSync(fake, 0o755);
+    const r = run(["examples/report-sprint-42.html"], { PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: fake });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stdout).toContain("browser       Chromium 0.0.0.0");
+    expect(r.stdout).toContain("  - render check error: Target.getTargets: Target.getTargets is not implemented by the fake browser");
+    expect(profiles()).toEqual([]);
+    // the helper wrote into its profile every 20 ms while it lived
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(profiles()).toEqual([]);
+  }, TEST_TIMEOUT);
 });
 
 const browser = (() => {
@@ -402,7 +460,7 @@ describe.skipIf(!browser || !network)("scripts/check-render.mjs (needs a browser
     expect(r.stdout).toMatch(/^  gantt\s+rendered · viewBox \d+×\d+ · applied \d+×\d+ · fit \d\.\d\d · text \d\.\d px/m);
     expect(r.stdout).toMatch(/^doc\s+TOC [1-9]\d* entries · scrollspy ok · Ctrl\+K palette ok$/m);
     expect(r.stdout).toMatch(/^identity\s+title "Platform Roadmap — H1 2027" · stamp "2026-11-24" · footer "Source: docs\/roadmap-h1-2027\.md"$/m);
-    expect(tempProfiles()).toEqual([]);
+    expect(profiles()).toEqual([]);
   }, TEST_TIMEOUT);
 
   it("--json: one object on stdout, the same facts", () => {
@@ -451,7 +509,7 @@ describe.skipIf(!browser || !network)("scripts/check-render.mjs (needs a browser
     expect(j.failures.length).toBeGreaterThanOrEqual(3);
     expect(j.print.clones).toBe(0);
     expect(j.console.errors).toEqual([expect.objectContaining({ uncaught: true, text: expect.stringContaining("Parse error") })]);
-    expect(tempProfiles()).toEqual([]);
+    expect(profiles()).toEqual([]);
   }, TEST_TIMEOUT);
 
   it("dashboard example: sample-chart mounted with a container height, main rendered, no doc section", () => {

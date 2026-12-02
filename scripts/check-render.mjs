@@ -10,7 +10,7 @@
 // Usage: node scripts/check-render.mjs <artifact.html> [--viewport N] [--json]
 // Exit codes: 0 ok or skipped, 1 failures, 2 usage.
 import { spawn } from "node:child_process";
-import { accessSync, constants, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -488,7 +488,9 @@ function launch(candidate, url) {
     "--no-default-browser-check",
     url,
   ];
-  const child = spawn(candidate.executable, args, { stdio: ["ignore", "pipe", "pipe", "pipe", "pipe"] });
+  // detached (POSIX): the browser leads its own process group, so teardown can clear
+  // any helper that outlives it — they would otherwise share this process's group.
+  const child = spawn(candidate.executable, args, { detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe", "pipe", "pipe"] });
   const attempt = { candidate, child, tmpDir, conn: new Connection(child), exit: null, spawnError: null, stderrTail: "" };
   child.stdout.resume();
   child.stderr.on("data", (chunk) => {
@@ -517,7 +519,11 @@ function exitDescription(exit) {
   return exit.error ? `spawn error: ${exit.error}` : "exit code unknown";
 }
 
-/** Browser.close, SIGKILL if still alive, pipes destroyed, temp dir removed once the process has exited. */
+/**
+ * Browser.close, SIGKILL if still alive, its process group cleared of helpers that
+ * outlived it, pipes destroyed, temp dir removed once the process has exited — and
+ * re-removed if something still wrote into it.
+ */
 async function teardown(attempt) {
   const { child, conn, tmpDir } = attempt;
   if (!conn.closed) await withTimeout(conn.send("Browser.close").catch(() => {}), EXIT_GRACE_MS);
@@ -530,14 +536,31 @@ async function teardown(attempt) {
     }
     await withTimeout(attempt.exited, EXIT_GRACE_MS);
   }
+  if (process.platform !== "win32" && child.pid) {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      // the group is already empty
+    }
+  }
   conn.destroy();
   child.stdout.destroy();
   child.stderr.destroy();
-  try {
-    rmSync(tmpDir, { recursive: true, force: true });
-  } catch {
-    // best effort
-  }
+  await removeTempDir(tmpDir);
+}
+
+/** rm with retries; a directory that reappears (a late writer) is removed again until the grace runs out. */
+async function removeTempDir(tmpDir) {
+  const deadline = Date.now() + EXIT_GRACE_MS;
+  do {
+    try {
+      rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // best effort
+    }
+    if (!existsSync(tmpDir)) return;
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  } while (Date.now() < deadline);
 }
 
 async function startBrowser(candidate, url, run) {
