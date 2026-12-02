@@ -1,0 +1,26 @@
+  <div class="doc">
+    <nav class="doc-toc" aria-label="Table of contents"></nav>
+    <article class="doc-body">
+      <p class="doc-display">Cloud Spend — Dataset Explorer</p>
+      <h2>Dataset</h2>
+      <p>Toggle columns with the menu, search across all fields, sort by any header. The footer always summarizes the visible rows. The table is wider than a portrait sheet, so it is wrapped in <code>.doc-landscape</code> and prints on its own landscape page.</p>
+      <div class="doc-landscape">
+      <table class="doc-table" data-dataset data-filterable>
+        <thead><tr><th>Service</th><th>Month</th><th class="num">Cost (USD)</th><th class="num">Budget (USD)</th><th class="num">Utilization</th><th class="num">Anomalies</th><th>Owner</th></tr></thead>
+        <tbody>
+          <tr><td>compute</td><td>Sep</td><td class="num">18200</td><td class="num">20000</td><td class="num">91</td><td class="num">1</td><td>platform</td></tr>
+          <tr><td>storage</td><td>Sep</td><td class="num">4100</td><td class="num">4500</td><td class="num">91</td><td class="num">0</td><td>data</td></tr>
+          <tr><td>compute</td><td>Oct</td><td class="num">19650</td><td class="num">20000</td><td class="num">98</td><td class="num">2</td><td>platform</td></tr>
+          <tr><td>network</td><td>Oct</td><td class="num">2890</td><td class="num">3000</td><td class="num">96</td><td class="num">0</td><td>sre</td></tr>
+          <tr><td>storage</td><td>Oct</td><td class="num">4380</td><td class="num">4500</td><td class="num">97</td><td class="num">1</td><td>data</td></tr>
+          <tr><td>compute</td><td>Nov</td><td class="num">22410</td><td class="num">21000</td><td class="num">107</td><td class="num">1</td><td>platform</td></tr>
+          <tr><td>network</td><td>Nov</td><td class="num">3120</td><td class="num">3000</td><td class="num">104</td><td class="num">0</td><td>sre</td></tr>
+          <tr><td>storage</td><td>Nov</td><td class="num">4520</td><td class="num">4500</td><td class="num">100</td><td class="num">0</td><td>data</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <h2>Reading</h2>
+      <p>Compute drives ~72% of spend and carries every anomaly; network is steady quarter over quarter. All figures are sample data.</p>
+      <div class="doc-footer">Markdown remains the source of truth — this artifact is a projection for review.</div>
+    </article>
+  </div>
