@@ -940,8 +940,8 @@ async function inspect(attempt, run, facts, url, viewport) {
         facts.skipped.push(`page did not finish loading within ${LOAD_TIMEOUT_MS / 1000} s (network stall?)`);
         return;
       }
-      facts.runFailures.push(`page is unresponsive (main thread blocked)`);
-      return;
+      // thrown, not recorded: nothing was measured, so the sections must say so
+      throw new CommandTimeout("page is unresponsive (main thread blocked)");
     }
 
     // 2. Needed libraries: a network-level failure is offline; a 404 or a script that

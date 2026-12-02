@@ -40,7 +40,9 @@ const NO_BROWSER: Record<string, string | undefined> = { PATH: "", PLAYWRIGHT_BR
 // writing into its profile dir, as a straggler Chrome helper would. "navigate-error":
 // plays the page target, the domain enables and the viewport, then answers
 // Page.navigate with an errorText, as Chrome does for a file it cannot show.
-const fakeBrowser = (mode: "straggler" | "navigate-error") => `#!${process.execPath}
+// "unresponsive": the same, but Page.navigate succeeds, no load event ever follows and
+// Runtime.evaluate is never answered — a page whose main thread is blocked.
+const fakeBrowser = (mode: "straggler" | "navigate-error" | "unresponsive") => `#!${process.execPath}
 import { spawn } from "node:child_process";
 import { readSync, writeSync } from "node:fs";
 const mode = ${JSON.stringify(mode)};
@@ -55,7 +57,7 @@ if (mode === "straggler") {
 const results = {
   "Target.getTargets": { targetInfos: [{ targetId: "page-1", type: "page" }] },
   "Target.attachToTarget": { sessionId: "session-1" },
-  "Page.navigate": { errorText: "net::ERR_ABORTED" },
+  "Page.navigate": mode === "unresponsive" ? { frameId: "frame-1" } : { errorText: "net::ERR_ABORTED" },
 };
 let buffered = Buffer.alloc(0);
 const chunk = Buffer.alloc(65536);
@@ -70,7 +72,9 @@ for (;;) {
     buffered = buffered.subarray(index + 1);
     let message;
     try { message = JSON.parse(raw); } catch { continue; }
-    const plays = mode === "navigate-error" && (message.method in results || message.method.endsWith(".enable") || message.method.startsWith("Emulation."));
+    // the blocked page never answers an evaluate (and never fires a load event)
+    if (mode === "unresponsive" && message.method === "Runtime.evaluate") continue;
+    const plays = mode !== "straggler" && (message.method in results || message.method.endsWith(".enable") || message.method.startsWith("Emulation."));
     const reply =
       message.method === "Browser.getVersion"
         ? { id: message.id, result: { product: "Chrome/0.0.0.0" } }
@@ -448,15 +452,16 @@ describe("scripts/check-render.mjs — without a browser", () => {
   });
 });
 
+// the fake is a #! script run through the env var, and the process-group clear is POSIX-only
+const fakeOk = process.platform !== "win32" && !process.execPath.includes(" ");
+const writeFake = (mode: "straggler" | "navigate-error" | "unresponsive") => {
+  const fake = join(scratch, `fake-chrome-${mode}.mjs`);
+  writeFileSync(fake, fakeBrowser(mode));
+  chmodSync(fake, 0o755);
+  return fake;
+};
+
 describe("scripts/check-render.mjs — cleanup", () => {
-  // the fake is a #! script run through the env var, and the process-group clear is POSIX-only
-  const fakeOk = process.platform !== "win32" && !process.execPath.includes(" ");
-  const writeFake = (mode: "straggler" | "navigate-error") => {
-    const fake = join(scratch, `fake-chrome-${mode}.mjs`);
-    writeFileSync(fake, fakeBrowser(mode));
-    chmodSync(fake, 0o755);
-    return fake;
-  };
 
   it.skipIf(!fakeOk)("removes the temp profile, and a helper that outlives the browser cannot bring it back", async () => {
     const r = run(["examples/report-sprint-42.html"], { PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: writeFake("straggler") });
@@ -585,6 +590,30 @@ describe.skipIf(!browser || !network)("scripts/check-render.mjs (needs a browser
     expect(lines).toContain("doc           n/a (no .doc)");
     expect(lines).toContain("identity      title \"Q3 FY26 Cloud Spend\" · stamp \"2026-11-24 · Sample Data\" · footer \"\"");
     expect(lines).toContain("print         data-print-ready true · light clones 1/1");
+  }, TEST_TIMEOUT);
+});
+
+// 15 s (load) + 10 s (probe) of real waiting by design (spec req 10 / 13): the test needs
+// neither a browser nor the network, but it rides with the slow block so the suite stays
+// fast where that block is skipped.
+describe.skipIf(!browser || !network || !fakeOk)("scripts/check-render.mjs — unresponsive page (25 s of waits; rides with the browser + network block)", () => {
+  it("a page that never finishes loading and never answers is `page is unresponsive (main thread blocked)`, reported as not measured", () => {
+    const r = run(["examples/report-sprint-42.html"], { PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: writeFake("unresponsive") });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toBe("");
+    const lines = r.stdout.trimEnd().split("\n");
+    expect(lines[0]).toBe("render check  examples/report-sprint-42.html");
+    expect(lines[1]).toMatch(/^browser\s+Chromium 0\.0\.0\.0 · viewport n\/a · 2[5-9]\.\d s$/);
+    expect(lines.filter((line) => line.endsWith("n/a (not measured)"))).toEqual([
+      "diagrams      n/a (not measured)",
+      "charts        n/a (not measured)",
+      "doc           n/a (not measured)",
+      "identity      n/a (not measured)",
+      "print         n/a (not measured)",
+    ]);
+    expect(lines.some((line) => line.includes("WARN"))).toBe(false);
+    expect(lines.slice(-2)).toEqual(["FAIL", "  - page is unresponsive (main thread blocked)"]);
+    expect(profiles()).toEqual([]);
   }, TEST_TIMEOUT);
 });
 
