@@ -16,3 +16,6 @@ examples/pdf/*
 !examples/pdf/report-sprint-42.pdf
 !examples/pdf/tech-spec-importer-service-v0.3.0.pdf
 !examples/pdf/manual-importer-runbook.pdf
+/factory/jobs/
+/.worktrees/
+/factory/egm/
