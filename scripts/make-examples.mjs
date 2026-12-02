@@ -3,62 +3,30 @@
 // each derived from the canonical template the same way the artifact-forger agent
 // derives artifacts: keep tokens + theme sync + kit, replace content per genre,
 // strip unused CDN scripts, honor honesty badges. Regenerate with: npm run make-examples
+// The assembler (setHeader, docRegion, setDiagrams, …) lives in scripts/forge.mjs;
+// this file keeps the example definitions, their covers and the gallery.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  CHART_TAG,
+  END,
+  MERMAID_TAG,
+  START,
+  setHeader,
+  setDiagrams,
+  replaceChart,
+  docRegion,
+  setIdentity,
+  injectExtraScripts,
+  injectAuthoringJs,
+} from "./forge.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TEMPLATE = readFileSync(resolve(ROOT, "resources/artifact-forger/_template.html"), "utf8");
 const OUT_DIR = resolve(ROOT, "examples");
 
-const CHART_TAG = '  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>\n';
-const MERMAID_TAG = '  <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>\n';
-const START = "<!-- GENRE:DASHBOARD STARTER -->";
-const END = "<!-- /GENRE:DASHBOARD STARTER -->";
 const FOOTER_NOTE = "Markdown remains the source of truth — this artifact is a projection for review.";
-
-function setHeader(out, { title, badge, subtitle }) {
-  // <title> is the running print title and the PDF Title — set it with the h1
-  return out
-    .replace("<title>Artifact Template</title>", "<title>" + title + "</title>")
-    .replace("Artifact Title", title)
-    .replace(/>\s*Template\s*</, ">" + badge + "<")
-    .replace("Concise subtitle, scope, or date", subtitle);
-}
-
-function setDiagrams(out, diagrams) {
-  const dedent = (src) => {
-    const lines = src.replace(/^\n+/, "").replace(/\s+$/, "").split("\n");
-    const base = lines[0].match(/^ */)[0].length;
-    return lines.map((l) => l.slice(base)).join("\n");
-  };
-  const re = /const MERMAID_DIAGRAMS = \{[\s\S]*?\n    \};/;
-  const entries = Object.entries(diagrams)
-    .map(([id, src]) => "      " + id + ": `\n" + dedent(src) + "\n      `")
-    .join(",\n");
-  if (!re.test(out)) throw new Error("MERMAID_DIAGRAMS block not found");
-  return out.replace(re, "const MERMAID_DIAGRAMS = {\n" + entries + "\n    };");
-}
-
-function replaceChart(out, { type, labels, datasets }) {
-  const re = /type: 'bar',\n(\s*)data: \{\n\s*labels: \[[^\]]*\],\n\s*datasets: \[[\s\S]*?\]\n\s*\},/;
-  if (!re.test(out)) throw new Error("initCharts data block not found");
-  const replacement =
-    "type: '" + type + "',\n" +
-    "$1data: {\n" +
-    "$1  labels: [" + labels.join(", ") + "],\n" +
-    "$1  datasets: [\n" +
-    datasets.map((d) => "$1    { " + d + " }").join(",\n") + "\n" +
-    "$1  ]\n" +
-    "$1},";
-  return out.replace(re, replacement);
-}
-
-function docRegion(out, body) {
-  const start = out.indexOf(START);
-  const end = out.indexOf(END) + END.length;
-  return out.slice(0, start) + body.trim() + "\n" + out.slice(end);
-}
 
 const figure = (id, caption) =>
   '      <figure class="doc-figure">\n' +
@@ -569,19 +537,8 @@ const TAG_CYTO = '<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.0/dis
 
 function makeDocEx(name, opts) {
   makeDoc(name, opts);
-  if (opts.extraScripts) {
-    let out = examples[name];
-    if (!out.includes("</head>")) throw new Error(name + ": no </head>");
-    out = out.replace("</head>", opts.extraScripts.join("\n") + "\n</head>");
-    examples[name] = out;
-  }
-  if (opts.authoringJs) {
-    let out = examples[name];
-    const marker = "<!-- GENRE:DOCUMENT KIT -->";
-    if (!out.includes(marker)) throw new Error(name + ": kit marker missing");
-    out = out.replace(marker, '<script>\n' + opts.authoringJs.trim() + "\n</script>\n  " + marker);
-    examples[name] = out;
-  }
+  if (opts.extraScripts) examples[name] = injectExtraScripts(examples[name], opts.extraScripts, name);
+  if (opts.authoringJs) examples[name] = injectAuthoringJs(examples[name], opts.authoringJs, name);
 }
 
 /* 9. Simulation — orbital POC (webgl-stage + param panel) */
@@ -1036,35 +993,18 @@ function coverHtml({ eyebrow, title, subtitle, meta }) {
   );
 }
 
-function setIdentity(out, file, meta) {
+/** The cover of an example that declares one (IDENTITY[file].cover), built from its gallery metadata. */
+function coverFor(file, meta) {
   const id = IDENTITY[file];
-  if (!id) return out;
-  const metas = [
-    id.version ? '<meta name="artifact-version" content="' + id.version + '" />' : '',
-    '<meta name="artifact-date" content="' + id.date + '" />',
-    id.status ? '<meta name="artifact-status" content="' + id.status + '" />' : '',
-    id.source ? '<meta name="artifact-source" content="' + id.source + '" />' : '',
-  ].filter(Boolean).join("\n  ");
-  const placeholder = '  <meta name="artifact-version" content="" />\n  <meta name="artifact-date" content="" />\n  <meta name="artifact-status" content="" />\n  <meta name="artifact-source" content="" />';
-  if (!out.includes(placeholder)) throw new Error(file + ": identity meta placeholders not found");
-  out = out.replace(placeholder, "  " + metas);
-  let htmlAttrs = "";
-  if (id.page) htmlAttrs += ' data-page="' + id.page + '"';
-  if (id.breaks) htmlAttrs += ' data-breaks="' + id.breaks + '"';
-  if (htmlAttrs) out = out.replace('<html lang="en"', '<html lang="en"' + htmlAttrs);
-  if (id.cover) {
-    if (!out.includes('<div class="doc">')) throw new Error(file + ": no .doc container for the cover");
-    const coverMeta = [
-      id.version && ["Version", id.version],
-      ["Date", id.date],
-      id.status && ["Status", id.status],
-      id.owners && ["Owners", id.owners],
-      id.source && ["Source", id.source],
-    ].filter(Boolean);
-    const cover = coverHtml({ eyebrow: meta.label + " · all content is sample data", title: meta.title, subtitle: meta.blurb, meta: coverMeta });
-    out = out.replace('<div class="doc">', '<div class="doc">\n' + cover);
-  }
-  return out;
+  if (!id || !id.cover) return undefined;
+  const coverMeta = [
+    id.version && ["Version", id.version],
+    ["Date", id.date],
+    id.status && ["Status", id.status],
+    id.owners && ["Owners", id.owners],
+    id.source && ["Source", id.source],
+  ].filter(Boolean);
+  return coverHtml({ eyebrow: meta.label + " · all content is sample data", title: meta.title, subtitle: meta.blurb, meta: coverMeta });
 }
 
 function makeIndex() {
@@ -1116,7 +1056,7 @@ mkdirSync(OUT_DIR, { recursive: true });
 let count = 0;
 const META_BY_FILE = Object.fromEntries(EXAMPLE_META.map((m) => [m.file, m]));
 for (const [name, html] of Object.entries(examples)) {
-  const out = name === "index.html" ? html : setIdentity(html, name, META_BY_FILE[name]);
+  const out = name === "index.html" ? html : setIdentity(html, IDENTITY[name], { label: name, cover: coverFor(name, META_BY_FILE[name]) });
   writeFileSync(resolve(OUT_DIR, name), out);
   console.log("wrote", name, "(" + out.length + " bytes)");
   count++;

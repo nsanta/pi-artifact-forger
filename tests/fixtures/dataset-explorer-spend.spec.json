@@ -1,0 +1,10 @@
+{
+  "genre": "report",
+  "title": "Cloud Spend — Dataset Explorer",
+  "badge": "Report",
+  "subtitle": "Platform team · 2026-11-25 · sample dataset",
+  "identity": {
+    "date": "2026-11-25",
+    "source": "data/cloud-spend.csv"
+  }
+}

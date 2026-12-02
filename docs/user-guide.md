@@ -84,6 +84,54 @@ bars and pins a gantt's width to its stage).
   `artifacts/_template.html`, generate again, and the agent re-copies the
   canonical. Never patch it in place.
 
+### Assembling and checking artifacts from the command line
+
+`scripts/forge.mjs` is the deterministic assembler behind the examples: it
+copies the template's shared regions byte for byte and inserts only your
+content, so nothing has to read the ~100 KB contract. Node built-ins only, no
+network. It is also the structural validator the examples are held to.
+
+```sh
+node <package>/scripts/forge.mjs build --project <dir> --spec spec.json --body body.html [--authoring a.js] [--out <path>]
+node <package>/scripts/forge.mjs check artifacts/*.html [--json]
+```
+
+- `--project` only locates `<dir>/artifacts/_template.html` (bootstrapped from
+  the canonical template when missing, never modified; a stale copy gets the
+  current Document Kit inline, exactly once) and the default output directory;
+  the other paths resolve against the current directory. Without `--out` the
+  artifact lands in `<dir>/artifacts/<kebab-case title>.html`.
+- `spec.json` — `genre` (`dashboard`, `report`, `tech-spec`, `product-spec`,
+  `manual`, `decision`, `roadmap`, `simulation`), `title`, `badge`, `subtitle`,
+  `identity` (`date` as `YYYY-MM-DD`; optional `version`, `status`, `source`),
+  optional `html` presets (`page`: `letter` | `a3` | `a4-landscape` |
+  `a3-landscape`; `breaks`: `h2`; `print`: `brand` | `economy`; `printMode`:
+  `as-is`), `diagrams` (`{id: mermaid source}`), `extraScripts` (pinned
+  `<script src="https://…@version…"></script>` tags), `replaceStarter`
+  (default `true` for every genre except `dashboard`) and `strip`
+  (`{chart, mermaid}` overrides of the auto-detect: Chart.js stays when the
+  content has a `<canvas>`, Mermaid when it has a `.diagram-stage` or
+  `diagrams`; Lucide is never stripped).
+- `--body` is the artifact's content — the starter replacement for document
+  genres, or a dashboard's `<main>` between the kept starter markers;
+  `--authoring` is optional inline JS placed right before the Document Kit.
+  Every value is inserted literally, and content that would break the inline
+  script (`</script`, backticks or `${` in a diagram source, an unpinned
+  `extraScripts` entry) is rejected before anything is written.
+- The report is a few lines of plain text — written path and size, contract
+  version, CDN tags kept/stripped, `bootstrapped`, the stale notice and one
+  `warning:` per skipped region — never HTML.
+
+`check` reads each artifact the way a browser parses it (comments, script and
+style bodies, elements and their nesting — omitted `</p>`/`</li>` end tags do
+not change a verdict) and names every failure with its line: the
+`<!DOCTYPE html>` … `</html>` envelope, balanced `<script>`/`<style>`, the
+`contract:artifact-forger vN` marker, paired `GENRE:` marker comments, a dated
+`artifact-date`, the `.doc-footer` of a document layout, `Fig. N` captions
+running 1, 2, 3…, `&lt;`/`\_` escape leftovers, `@latest`, and `fetch(`,
+dynamic `import(` or `import`/`export` statements in inline JS. Exit 1 when
+any file fails; `--json` prints one document with an entry per file.
+
 ---
 
 ## 2. Using artifacts
@@ -272,6 +320,7 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 | Run the test suite | `npm test` |
 | (Re)install the agent + canonical template | `npm run install:agent` |
 | Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
+| Check artifact structure (envelope, balance, markers, identity, footer, figures, escapes, CDN pins, inline JS) | `node scripts/forge.mjs check artifacts/*.html [--json]` |
 | Regenerate the three reference PDFs in `examples/pdf/` | `PYTHON_BIN=<python with Playwright> npm run make:pdf` |
 | Export any artifact to PDF | `python3 scripts/export_pdf.py <artifact.html> [--out-dir DIR]` or `/export-pdf` in a session |
 | Upgrade a project's design contract | Delete `artifacts/_template.html`, generate an artifact, let the agent re-copy the canonical |
