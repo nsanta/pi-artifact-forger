@@ -99,11 +99,14 @@ describe("COMPONENTS.md cheat sheet", () => {
 
   it("holds the palette and mode names the agent file lists for an override against the template's registry — the agent cannot grep THEMES any more", () => {
     const shared = TEMPLATE.slice(TEMPLATE.indexOf(END) + END.length, TEMPLATE.indexOf(KIT_START));
-    for (const palette of ["dusk", "editorial", "nordic", "okabe", "botanical"]) {
-      expect(shared, palette).toContain(palette + ": {");
-      expect(AGENT, palette).toContain("`" + palette + "`");
-    }
-    expect(shared).toContain("light: {");
-    expect(shared).toContain("dark: {");
+    // the names come from the agent file's override bullet, so a palette it invents (`neon`) fails here, not as a silent fall-back to dusk
+    const override = /- Palette\/mode override[^\n]*/.exec(AGENT)![0];
+    const palettes = backticks(/palettes ([^;]+);/.exec(override)![1]);
+    const modes = backticks(/modes ([^;]+);/.exec(override)![1]);
+    expect(palettes.length).toBeGreaterThan(1);
+    expect(modes.length).toBeGreaterThan(1);
+    const registry = /const THEMES = \{([\s\S]*?)\n    \};/.exec(shared)![1];
+    expect([...registry.matchAll(/^ {6}(\w+): \{/gm)].map((match) => match[1])).toEqual(palettes);
+    for (const mode of modes) expect(shared, mode).toContain(mode + ": {");
   });
 });
