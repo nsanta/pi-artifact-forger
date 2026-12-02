@@ -1,5 +1,5 @@
-// scripts/forge.mjs: the artifact assembler (`build`) and the structural
-// validator (`check`). Behaviour is exercised through the exported entry
+// scripts/forge.mjs: the artifact assembler (`build`), the structural
+// validator (`check`) and the cheat-sheet printer (`components`). Behaviour is exercised through the exported entry
 // points where that is enough and through the CLI (spawnSync, as
 // tests/export.test.ts does) for what only the CLI shows: exit codes, the
 // stdout report, bootstrap, refusals. Importing the module in this same
@@ -10,12 +10,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHART_TAG, END, KIT_END, KIT_START, MERMAID_TAG, START, build, check } from "../scripts/forge.mjs";
+import { CHART_TAG, END, KIT_END, KIT_START, MERMAID_TAG, START, build, check, setDiagrams } from "../scripts/forge.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FORGE = resolve(ROOT, "scripts/forge.mjs");
 const TEMPLATE_PATH = resolve(ROOT, "resources/artifact-forger/_template.html");
 const TEMPLATE = readFileSync(TEMPLATE_PATH, "utf8");
+const SHEET_PATH = resolve(ROOT, "resources/artifact-forger/COMPONENTS.md");
 const FIXTURES = resolve(ROOT, "tests/fixtures");
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -325,6 +326,30 @@ describe("forge build", () => {
     expect(read(defaulted.out)).toContain("<title>" + title + "</title>");
   });
 
+  it("requires a diagram id to be a JS identifier — an unquoted `review-process` key was a SyntaxError that killed the shared script while check printed ok", () => {
+    const flow = "flowchart LR\n  A --> B";
+    // the CLI rejects the id by name before anything is written (not even the bootstrap): a hyphen, and a leading digit; the camelCase form builds
+    const dir = tmp();
+    const never = join(dir, "never.html");
+    for (const id of ["review-process", "1flow"]) {
+      const bad = join(dir, "spec-" + id + ".json");
+      writeFileSync(bad, JSON.stringify({ ...BASE_SPEC, diagrams: { [id]: flow } }));
+      const rejected = run(["build", "--project", dir, "--spec", bad, "--body", join(FIXTURES, "dataset-explorer-spend.body.html"), "--out", never]);
+      expect(rejected.status, id).toBe(1);
+      expect(rejected.stderr, id).toContain("spec.diagrams." + id + ": the id must be a JS identifier (letters, digits, _, starting with a letter or _)");
+      expect(existsSync(never), id).toBe(false);
+      expect(existsSync(join(dir, "artifacts")), id).toBe(false);
+    }
+    const good = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, diagrams: { reviewProcess: flow } }, TINY_BODY));
+    expect(good.result.status, good.result.stderr).toBe(0);
+    expect(good.html).toContain("      reviewProcess: `\n" + flow + "\n      `");
+    // a direct caller of setDiagrams still gets a literal that parses: the id becomes a quoted key
+    const block = /const MERMAID_DIAGRAMS = \{[\s\S]*?\n    \};/.exec(setDiagrams(TEMPLATE, { "review-process": flow, flow }))![0];
+    expect(block).toContain('      "review-process": `\n' + flow + "\n      `");
+    expect(block).toContain("      flow: `\n" + flow + "\n      `");
+    expect(new Function(block + "\nreturn Object.keys(MERMAID_DIAGRAMS);")()).toEqual(["review-process", "flow"]);
+  });
+
   it("places a dashboard body between the starter markers and keeps the starter verbatim without one", () => {
     const withBody = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, genre: "dashboard" }, '<main class="x">hi</main>'));
     expect(withBody.result.status, withBody.result.stderr).toBe(0);
@@ -463,6 +488,32 @@ describe("forge build", () => {
       expect(authored.status, name).toBe(1);
       expect(authored.stderr, name).toContain(body + ": empty authoring JS");
       expect(existsSync(join(dir, "proj")), name).toBe(false);
+    }
+  });
+});
+
+describe("forge components", () => {
+  it("prints COMPONENTS.md byte for byte with exit 0 and nothing on stderr, from any cwd; an argument is a usage error", () => {
+    // no `encoding`: stdout is compared as bytes, so a stray newline or a re-encoding would show
+    for (const cwd of [ROOT, tmp()]) {
+      const result = spawnSync("node", [FORGE, "components"], { cwd });
+      expect(result.status, String(result.stderr)).toBe(0);
+      expect(result.stderr.toString()).toBe("");
+      expect(result.stdout.equals(readFileSync(SHEET_PATH))).toBe(true);
+    }
+    const withArg = run(["components", "extra"]);
+    expect(withArg.status).toBe(1);
+    expect(withArg.stderr).toContain("usage:");
+    expect(withArg.stdout).toBe("");
+  });
+
+  it("lists build, check and components in the usage an unknown or missing command prints", () => {
+    for (const args of [["bogus"], []]) {
+      const result = run(args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("usage:");
+      for (const command of ["build", "check", "components"]) expect(result.stderr, args.join(" ") || "(no command)").toContain("node scripts/forge.mjs " + command);
+      expect(result.stdout).toBe("");
     }
   });
 });

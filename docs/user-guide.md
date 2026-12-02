@@ -78,11 +78,11 @@ header/footer, covers, identity, and the PDF export; v5 palette-colours gantt
 bars and pins a gantt's width to its stage).
 
 - If your project's copy predates the marker (stale), document-genre artifacts
-  still work: the agent embeds the current kit into the generated artifact and
-  tells you the template is stale.
+  still work: the build (`forge build`) embeds the current kit into the
+  generated artifact and reports the stale template; the agent relays that line.
 - Upgrading the project template is a **full re-bootstrap**: delete
-  `artifacts/_template.html`, generate again, and the agent re-copies the
-  canonical. Never patch it in place.
+  `artifacts/_template.html` and generate again — the next `forge build`
+  re-bootstraps it from the canonical. Never patch it in place.
 
 ### Assembling and checking artifacts from the command line
 
@@ -94,6 +94,7 @@ network. It is also the structural validator the examples are held to.
 ```sh
 node <package>/scripts/forge.mjs build --project <dir> --spec spec.json --body body.html [--authoring a.js] [--out <path>]
 node <package>/scripts/forge.mjs check artifacts/*.html [--json]
+node <package>/scripts/forge.mjs components
 ```
 
 - `--project` only locates `<dir>/artifacts/_template.html` (bootstrapped from
@@ -106,8 +107,9 @@ node <package>/scripts/forge.mjs check artifacts/*.html [--json]
   `identity` (`date` as `YYYY-MM-DD`; optional `version`, `status`, `source`),
   optional `html` presets (`page`: `letter` | `a3` | `a4-landscape` |
   `a3-landscape`; `breaks`: `h2`; `print`: `brand` | `economy`; `printMode`:
-  `as-is`), `diagrams` (`{id: mermaid source}`), `extraScripts` (pinned
-  `<script src="https://…@version…"></script>` tags), `replaceStarter`
+  `as-is`), `diagrams` (`{id: mermaid source}`; each id a JS identifier such
+  as `reviewFlow`, it becomes a key of `MERMAID_DIAGRAMS`), `extraScripts`
+  (pinned `<script src="https://…@version…"></script>` tags), `replaceStarter`
   (default `true` for every genre except `dashboard`) and `strip`
   (`{chart, mermaid}` overrides of the auto-detect: Chart.js stays when the
   content has a `<canvas>`, Mermaid when it has a `.diagram-stage` or
@@ -131,6 +133,14 @@ not change a verdict) and names every failure with its line: the
 running 1, 2, 3…, `&lt;`/`\_` escape leftovers, `@latest`, and `fetch(`,
 dynamic `import(` or `import`/`export` statements in inline JS. Exit 1 when
 any file fails; `--json` prints one document with an entry per file.
+
+`components` prints `resources/artifact-forger/COMPONENTS.md` byte for byte:
+the selector / purpose / required-children cheat sheet of the kit and shell
+vocabulary (callouts, tables, code, figures, spec headers, steps, checklists,
+prereqs, pros/cons, milestones, diffs, changelogs, covers, the interactive
+stages and the Mermaid holder), so neither you nor the agent has to read the
+contract to know what to write. It takes no arguments and is what the
+`artifact-forger` agent runs instead of reading the template.
 
 ---
 
@@ -321,10 +331,11 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 | (Re)install the agent + canonical template | `npm run install:agent` |
 | Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
 | Check artifact structure (envelope, balance, markers, identity, footer, figures, escapes, CDN pins, inline JS) | `node scripts/forge.mjs check artifacts/*.html [--json]` |
+| Print the component cheat sheet (`COMPONENTS.md`: selector / purpose / required children) | `node scripts/forge.mjs components` |
 | Regenerate the three reference PDFs in `examples/pdf/` | `PYTHON_BIN=<python with Playwright> npm run make:pdf` |
 | Export any artifact to PDF | `python3 scripts/export_pdf.py <artifact.html> [--out-dir DIR]` or `/export-pdf` in a session |
 | Verify an artifact renders (headless Chrome/Chromium) | `node scripts/check-render.mjs artifacts/<name>.html` (`--json`, `--viewport N`) |
-| Upgrade a project's design contract | Delete `artifacts/_template.html`, generate an artifact, let the agent re-copy the canonical |
+| Upgrade a project's design contract | Delete `artifacts/_template.html` and generate an artifact — the next `forge build` re-bootstraps the canonical |
 
 Where things live after `npm run install:agent`:
 
