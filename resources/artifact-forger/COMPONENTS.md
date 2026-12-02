@@ -21,7 +21,7 @@ Signatures the agent writes itself; the template owns the CSS and behaviour. Pri
 | `.changelog-list` | changelog list | `li` with `.cl-version`, `.cl-date`, inner `<ul>` |
 | `.doc-landscape` | landscape print sheet | wraps one wide table/figure |
 | `.doc-footer` | source-of-truth line | last block of `article.doc-body`; `forge check` rejects a `.doc` without it |
-| `.diagram-stage` | Mermaid holder (zoom/copy/export) | `#mermaid-<diagram id>`: `<div id="mermaid-<id>"></div>`, one per `spec.diagrams` key; no holder, no diagram |
+| `.diagram-stage` | Mermaid holder (no toolbar) | `#mermaid-<diagram id>`: `<div id="mermaid-<id>"></div>`, one per `spec.diagrams` key; no holder, no diagram |
 | `webgl-stage` `WEBGL_SCENES` | three.js scene | `data-scene="<key>"` -> `{ setup, frame, onTheme, onResize, dispose }`; canvas is the kit's |
 | `graph-stage` `GRAPHS` | cytoscape graph | `data-graph="<key>"` -> `{ elements, layout }` |
 | `sm-sim` `SM_SIMS` | state machine | `data-sim="<key>"` -> `{ initial, states, transitions }` |

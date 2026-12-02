@@ -78,8 +78,8 @@ header/footer, covers, identity, and the PDF export; v5 palette-colours gantt
 bars and pins a gantt's width to its stage).
 
 - If your project's copy predates the marker (stale), document-genre artifacts
-  still work: the agent embeds the current kit into the generated artifact and
-  tells you the template is stale.
+  still work: the build (`forge build`) embeds the current kit into the
+  generated artifact and reports the stale template; the agent relays that line.
 - Upgrading the project template is a **full re-bootstrap**: delete
   `artifacts/_template.html` and generate again — the next `forge build`
   re-bootstraps it from the canonical. Never patch it in place.
