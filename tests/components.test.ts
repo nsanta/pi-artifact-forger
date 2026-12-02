@@ -91,7 +91,8 @@ describe("COMPONENTS.md cheat sheet", () => {
     const shared = TEMPLATE.slice(TEMPLATE.indexOf(END) + END.length, TEMPLATE.indexOf(KIT_START));
     expect(shared.length).toBeGreaterThan(0);
     for (const declaration of ["const state", "const charts", "function getActiveTheme", "sample-chart", "function zoomDiagram", "function copyMermaid", "function downloadSvg"]) {
-      expect(shared, declaration).toContain(declaration);
+      // as a whole name: a renamed `zoomDiagramX` must not satisfy `function zoomDiagram`
+      expect(new RegExp(escapeRegExp(declaration) + "(?![\\w$])").test(shared), declaration).toBe(true);
     }
     // the usages those declarations back: a palette/mode override, dashboard charts, series colours, the forbidden sample canvas, the diagram controls a body writes itself
     for (const usage of ["state.palette", "state.mode", "charts.push", "getActiveTheme().series", "sample-chart", "zoomDiagram('<id>'", "copyMermaid('<id>'", "downloadSvg('<id>'"]) expect(AGENT, usage).toContain(usage);
