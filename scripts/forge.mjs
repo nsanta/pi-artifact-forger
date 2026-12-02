@@ -558,7 +558,7 @@ function parseHtml(html) {
       continue;
     }
     const attrs = {};
-    let selfClosing = false;
+    let slash = false;
     while (j < html.length) {
       j += at(WS, j)[0].length;
       const ch = html[j];
@@ -568,7 +568,7 @@ function parseHtml(html) {
       }
       if (ch === "/") {
         if (html[j + 1] === ">") {
-          selfClosing = true;
+          slash = true;
           j += 2;
           break;
         }
@@ -599,6 +599,8 @@ function parseHtml(html) {
       if (!(attrName in attrs)) attrs[attrName] = value;
     }
     i = j;
+    // `/>` self-closes only in foreign content (svg / math); on an HTML element a browser ignores the slash
+    const selfClosing = slash && (tag === "svg" || tag === "math" || stack.some((element) => element.tag === "svg" || element.tag === "math"));
     const element = { tag, attrs, classes: (attrs.class ?? "").split(/\s+/).filter(Boolean), children: [], line };
     if (RAW_TEXT.has(tag)) {
       // the body runs verbatim to the first fitting end tag — or to EOF when the element is never closed
@@ -680,16 +682,12 @@ const snippet = (html, offset) => {
 // written split so this file never carries a call-looking literal
 const FETCH_CALL = "fetch" + "(";
 const DYNAMIC_IMPORT = "import" + "(";
-const MARKERS = {
-  [START]: ["starter", START, END],
-  [END]: ["starter", START, END],
-  [KIT_START]: ["kit", KIT_START, KIT_END],
-  [KIT_END]: ["kit", KIT_START, KIT_END],
-};
-const OPENINGS = [
-  [START, "starter", END],
-  [KIT_START, "kit", KIT_END],
-];
+const MARKERS = new Map([
+  [START, ["starter", START, END]],
+  [END, ["starter", START, END]],
+  [KIT_START, ["kit", KIT_START, KIT_END]],
+  [KIT_END, ["kit", KIT_START, KIT_END]],
+]);
 const ESM_MESSAGE = {
   fetch: FETCH_CALL + " is not allowed in inline JS — artifacts work over file:// and never call the network",
   dynamicImport: DYNAMIC_IMPORT + " (dynamic import) is not allowed in inline JS — no ESM in artifacts",
@@ -725,35 +723,32 @@ export function check(html) {
   const contract = marker ? "v" + /contract:artifact-forger v(\d+)/.exec(marker.raw)[1] : null;
   if (!marker) fail(null, "contract:artifact-forger marker missing (expected <!-- contract:artifact-forger vN -->)");
 
-  /* GENRE: markers — every occurrence is one of the four marker comments; each opening is closed by its own closing */
-  const pair = { starter: "none", kit: "none" }; // none → open → closed
-  const openedAt = {};
+  /* GENRE: markers — every occurrence is one of the four marker comments; an opening is closed by its own closing
+     before any other GENRE: occurrence (so interleaved pairs do not count), and there is at most one pair of each */
+  const done = { starter: false, kit: false };
+  let open = null; // the opening marker waiting for its own closing: { kind, raw, closing, line }
   let at = -1;
   while ((at = html.indexOf("GENRE:", at + 1)) >= 0) {
     const line = doc.lineAt(at);
     const comment = doc.comments.find((c) => at >= c.start && at < c.end);
-    const markerInfo = comment && MARKERS[comment.raw];
-    if (!markerInfo) {
+    const info = comment && MARKERS.get(comment.raw);
+    if (!info) {
       fail(line, "GENRE: marker inside content — " + snippet(html, at) + " — only the four marker comments may carry it");
       continue;
     }
-    const [kind, opening, closing] = markerInfo;
+    const [kind, opening, closing] = info;
     if (comment.raw === opening) {
-      if (pair[kind] === "open") fail(line, "unpaired " + opening + ": already open since line " + openedAt[kind] + ", close it with " + closing + " first");
-      else if (pair[kind] === "closed") fail(line, "unpaired " + opening + ": a second pair — one pair of each marker is allowed");
-      else {
-        pair[kind] = "open";
-        openedAt[kind] = line;
-      }
-    } else if (pair[kind] !== "open") {
+      if (open) fail(line, "unpaired " + opening + ": " + open.raw + " is still open since line " + open.line + ", close it with " + open.closing + " first");
+      else if (done[kind]) fail(line, "unpaired " + opening + ": a second pair — one pair of each marker is allowed");
+      else open = { kind, raw: opening, closing, line };
+    } else if (!open || open.raw !== opening) {
       fail(line, "unpaired " + closing + ": no " + opening + " is open");
     } else {
-      pair[kind] = "closed";
+      done[open.kind] = true;
+      open = null;
     }
   }
-  for (const [opening, kind, closing] of OPENINGS) {
-    if (pair[kind] === "open") fail(openedAt[kind], "unpaired " + opening + ": never closed by " + closing);
-  }
+  if (open) fail(open.line, "unpaired " + open.raw + ": never closed by " + open.closing);
 
   /* identity: a dated artifact-date meta */
   const dates = doc.elements.filter((element) => element.tag === "meta" && element.attrs.name === "artifact-date");

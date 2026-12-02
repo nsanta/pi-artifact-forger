@@ -596,6 +596,14 @@ describe("forge check", () => {
     expect(messages(doc('<figure class="doc-figure"></figure><figcaption>Fig. 1 — outside</figcaption>'))).toEqual([
       "Fig. 1: figure.doc-figure has no figcaption",
     ]);
+    // `/>` on an HTML element is ignored by browsers (only svg/math self-close): the caption is still inside the figure
+    expect(messages(doc('<figure class="doc-figure"/><figcaption>Fig. 1 — inside</figcaption></figure><svg><path d="M0 0"/><rect width="1"/></svg>'))).toEqual([]);
+    // GENRE: pairs are sequential — an opening is closed by its own closing before any other marker
+    expect(messages(doc(START + END + KIT_START + KIT_END))).toEqual([]);
+    const interleaved = messages(doc(START + KIT_START + KIT_END + END)).join("\n");
+    expect(interleaved).toMatch(/unpaired <!-- GENRE:DOCUMENT KIT -->: <!-- GENRE:DASHBOARD STARTER --> is still open/);
+    expect(interleaved).toMatch(/unpaired <!-- \/GENRE:DOCUMENT KIT -->: no <!-- GENRE:DOCUMENT KIT --> is open/);
+    expect(messages(doc(KIT_START + KIT_END + KIT_START + KIT_END)).join("\n")).toMatch(/a second pair/);
   });
 
   it("is inert on import: no output, no file; invocation errors go to stderr, rule failures to stdout", () => {
