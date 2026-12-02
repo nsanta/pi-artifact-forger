@@ -243,6 +243,11 @@ taste gate, semantic patterns) ships as-is.
 "publication-quality", "redraw this .drawio/.mmd/.excalidraw/.puml", "diagram as the
 deliverable") and points at the second skill for inline fallback.
 
+- Follow-up for phase 2 ("Skill and agent integration"): once it lands, delegations
+  that route through the `diagram-design` skill keep `high` for the `artifact-forger`
+  subagent — layout work benefits from it. Keyed on that routing, not on a genre;
+  every other delegation keeps the `:medium` thinking level the skill prescribes.
+
 ### 3.7 Prompts, packaging, installer
 
 - `package.json`: `files` += `prompts`; `pi.prompts: ["prompts/*.md"]` (explicit
