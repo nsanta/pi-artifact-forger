@@ -235,6 +235,13 @@ function readText(path) {
   }
 }
 
+/** A file whose content becomes part of the artifact (body, authoring JS): readable and not empty. */
+function readContent(path, what) {
+  const text = readText(path);
+  if (!text.trim()) throw new Error(path + ": empty " + what);
+  return text;
+}
+
 function readJson(path) {
   const text = readText(path);
   try {
@@ -333,13 +340,13 @@ export function build({ project = process.cwd(), spec: specPath, body: bodyPath,
   const spec = validateSpec(readJson(specPath));
   const replaceStarter = spec.replaceStarter ?? spec.genre !== "dashboard";
   if (replaceStarter && !bodyPath) throw usageError("--body is required when the starter is replaced (replaceStarter)");
-  const body = bodyPath ? readText(bodyPath) : null;
-  const authoring = authoringPath ? readText(authoringPath) : null;
+  const body = bodyPath ? readContent(bodyPath, "body") : null;
+  const authoring = authoringPath ? readContent(authoringPath, "authoring JS") : null;
   const diagrams = spec.diagrams ?? {};
   const extraScripts = spec.extraScripts ?? [];
 
   /* build-time rejections — before anything is written */
-  if (authoring) rejectClosingTag(authoring, "authoring JS");
+  if (authoring !== null) rejectClosingTag(authoring, "authoring JS");
   for (const [id, source] of Object.entries(diagrams)) {
     rejectClosingTag(source, "diagrams." + id);
     if (/`/.test(source) || source.includes("${")) throw new Error('diagrams.' + id + ': a backtick or "${" would break the MERMAID_DIAGRAMS template literal');
@@ -383,10 +390,11 @@ export function build({ project = process.cwd(), spec: specPath, body: bodyPath,
   if (!keep.chart) base = base.replace(CHART_TAG, "");
   if (!keep.mermaid) base = base.replace(MERMAID_TAG, "");
   let html = setHeader(base, spec);
-  if (body) html = replaceStarter ? docRegion(html, body) : starterRegion(html, body);
+  // the content steps key on the input being given, never on its content being truthy
+  if (body !== null) html = replaceStarter ? docRegion(html, body) : starterRegion(html, body);
   if (Object.keys(diagrams).length) html = setDiagrams(html, diagrams);
   if (extraScripts.length) html = injectExtraScripts(html, extraScripts);
-  if (authoring) {
+  if (authoring !== null) {
     html = html.includes(KIT_START)
       ? injectAuthoringJs(html, authoring)
       : insertBeforeLast(html, "</body>", "<script>\n" + authoring.trim() + "\n</script>\n", "authoring JS goes right before it");

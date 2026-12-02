@@ -425,6 +425,46 @@ describe("forge build", () => {
     expect(noMarker.stderr).toContain("project template has no contract:artifact-forger marker");
     expect(existsSync(never)).toBe(false);
   });
+
+  it("rejects an empty --body or --authoring file by name — never a silent keep of the starter", () => {
+    const spec = join(FIXTURES, "dataset-explorer-spend.spec.json");
+    for (const [name, content] of [
+      ["zero-byte", ""],
+      ["whitespace-only", " \n\t\n"],
+    ]) {
+      // a report whose --body file is empty: the starter must not survive, so the build refuses the input
+      const dir = tmp();
+      const body = join(dir, "body.html");
+      writeFileSync(body, content);
+      const out = join(dir, "never.html");
+      const result = run(["build", "--project", join(dir, "proj"), "--spec", spec, "--body", body, "--out", out]);
+      expect(result.status, name).toBe(1);
+      expect(result.stderr, name).toContain(body + ": empty body");
+      expect(existsSync(out), name).toBe(false);
+      expect(existsSync(join(dir, "proj")), name).toBe(false); // refused before the bootstrap
+      // the same file as a dashboard body, and as the authoring JS of a valid build
+      writeFileSync(join(dir, "spec.json"), JSON.stringify({ ...BASE_SPEC, genre: "dashboard" }));
+      const dash = run(["build", "--project", join(dir, "proj"), "--spec", join(dir, "spec.json"), "--body", body, "--out", out]);
+      expect(dash.status, name).toBe(1);
+      expect(dash.stderr, name).toContain(body + ": empty body");
+      const authored = run([
+        "build",
+        "--project",
+        join(dir, "proj"),
+        "--spec",
+        spec,
+        "--body",
+        join(FIXTURES, "dataset-explorer-spend.body.html"),
+        "--authoring",
+        body,
+        "--out",
+        out,
+      ]);
+      expect(authored.status, name).toBe(1);
+      expect(authored.stderr, name).toContain(body + ": empty authoring JS");
+      expect(existsSync(join(dir, "proj")), name).toBe(false);
+    }
+  });
 });
 
 describe("forge check", () => {
