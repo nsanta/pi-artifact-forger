@@ -339,10 +339,10 @@ Where things live after `npm run install:agent`:
 
 ```text
 render check  examples/roadmap-platform-2027h1.html
-browser       Google Chrome 158.0.8127.36 · viewport 1280×800 · 2.0 s
+browser       Google Chrome 158.0.8127.36 · viewport 1280×800 · 1.0 s
 console       0 errors · 0 warnings
 diagrams      1
-  gantt   rendered · viewBox 1265×196 · applied 702×109 · fit 0.55 · text 7.2 px · WARN fit < 0.6 · WARN text < 9 px
+  gantt   rendered · viewBox 702×196 · applied 566×158 · fit 0.81 · text 10.5 px
 charts        n/a (no Chart.js)
 doc           TOC 8 entries · scrollspy ok · Ctrl+K palette ok
 identity      title "Platform Roadmap — H1 2027" · stamp "2026-11-24" · footer "Source: docs/roadmap-h1-2027.md"

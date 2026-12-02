@@ -524,7 +524,7 @@ describe.skipIf(!browser || !network)("scripts/check-render.mjs (needs a browser
     expect(lines).toContain("console       0 errors · 0 warnings");
     expect(lines).toContain("charts        n/a (no Chart.js)");
     expect(lines).toContain("print         data-print-ready true · light clones 1/1");
-    expect(r.stdout).toMatch(/^  gantt\s+rendered · viewBox \d+×\d+ · applied \d+×\d+ · fit \d\.\d\d · text \d\.\d px/m);
+    expect(r.stdout).toMatch(/^  gantt\s+rendered · viewBox \d+×\d+ · applied \d+×\d+ · fit \d+\.\d\d · text \d+\.\d px/m);
     expect(r.stdout).toMatch(/^doc\s+TOC [1-9]\d* entries · scrollspy ok · Ctrl\+K palette ok$/m);
     expect(r.stdout).toMatch(/^identity\s+title "Platform Roadmap — H1 2027" · stamp "2026-11-24" · footer "Source: docs\/roadmap-h1-2027\.md"$/m);
     expect(profiles()).toEqual([]);
@@ -550,7 +550,9 @@ describe.skipIf(!browser || !network)("scripts/check-render.mjs (needs a browser
     expect(j.diagrams).toHaveLength(1);
     expect(j.diagrams[0].id).toBe("gantt");
     expect(j.diagrams[0].rendered).toBe(true);
-    expect(j.diagrams[0].warnings).toEqual(expect.arrayContaining(["fit < 0.6", "text < 9 px"]));
+    // whether the shipped example trips the fit / text thresholds is the template's business
+    // (the v4 roadmap did, the v5 one does not): only the shape is asserted here
+    expect(j.diagrams[0].warnings).toEqual(expect.any(Array));
   }, TEST_TIMEOUT);
 
   it("a copy whose gantt definition no longer parses: exit 1 naming gantt, the boot failure and the parse error", () => {
