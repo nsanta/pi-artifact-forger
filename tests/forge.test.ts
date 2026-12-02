@@ -1,5 +1,5 @@
-// scripts/forge.mjs: the artifact assembler (`build`) and the structural
-// validator (`check`). Behaviour is exercised through the exported entry
+// scripts/forge.mjs: the artifact assembler (`build`), the structural
+// validator (`check`) and the cheat-sheet printer (`components`). Behaviour is exercised through the exported entry
 // points where that is enough and through the CLI (spawnSync, as
 // tests/export.test.ts does) for what only the CLI shows: exit codes, the
 // stdout report, bootstrap, refusals. Importing the module in this same
@@ -16,6 +16,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FORGE = resolve(ROOT, "scripts/forge.mjs");
 const TEMPLATE_PATH = resolve(ROOT, "resources/artifact-forger/_template.html");
 const TEMPLATE = readFileSync(TEMPLATE_PATH, "utf8");
+const SHEET_PATH = resolve(ROOT, "resources/artifact-forger/COMPONENTS.md");
 const FIXTURES = resolve(ROOT, "tests/fixtures");
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -463,6 +464,32 @@ describe("forge build", () => {
       expect(authored.status, name).toBe(1);
       expect(authored.stderr, name).toContain(body + ": empty authoring JS");
       expect(existsSync(join(dir, "proj")), name).toBe(false);
+    }
+  });
+});
+
+describe("forge components", () => {
+  it("prints COMPONENTS.md byte for byte with exit 0 and nothing on stderr, from any cwd; an argument is a usage error", () => {
+    // no `encoding`: stdout is compared as bytes, so a stray newline or a re-encoding would show
+    for (const cwd of [ROOT, tmp()]) {
+      const result = spawnSync("node", [FORGE, "components"], { cwd });
+      expect(result.status, String(result.stderr)).toBe(0);
+      expect(result.stderr.toString()).toBe("");
+      expect(result.stdout.equals(readFileSync(SHEET_PATH))).toBe(true);
+    }
+    const withArg = run(["components", "extra"]);
+    expect(withArg.status).toBe(1);
+    expect(withArg.stderr).toContain("usage:");
+    expect(withArg.stdout).toBe("");
+  });
+
+  it("lists build, check and components in the usage an unknown or missing command prints", () => {
+    for (const args of [["bogus"], []]) {
+      const result = run(args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("usage:");
+      for (const command of ["build", "check", "components"]) expect(result.stderr, args.join(" ") || "(no command)").toContain("node scripts/forge.mjs " + command);
+      expect(result.stdout).toBe("");
     }
   });
 });

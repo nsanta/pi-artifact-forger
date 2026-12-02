@@ -4,12 +4,15 @@
 //
 //   node scripts/forge.mjs build --project <dir> --spec spec.json --body body.html [--authoring a.js] [--out <path>]
 //   node scripts/forge.mjs check <artifact.html>... [--json]
+//   node scripts/forge.mjs components
 //
 // `build` assembles one artifact on the project's artifacts/_template.html
 // (bootstrapped from the canonical template when missing, never modified) by
 // replacing its content regions with the spec's values; the shared regions are
 // copied byte for byte. `check` validates an artifact's structure the way a
-// browser parses it. Node built-ins only, no network.
+// browser parses it. `components` prints the component cheat sheet
+// (resources/artifact-forger/COMPONENTS.md) byte for byte. Node built-ins
+// only, no network.
 //
 // The assembler pieces are shared with scripts/make-examples.mjs, which
 // imports them; importing this module does no I/O, and the commands run only
@@ -168,6 +171,7 @@ export function setIdentity(out, id, { label, cover, warn } = {}) {
 /* ------------------------------------------------------------------ */
 
 const CANONICAL_TEMPLATE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "resources/artifact-forger/_template.html");
+const COMPONENTS_SHEET = resolve(dirname(fileURLToPath(import.meta.url)), "..", "resources/artifact-forger/COMPONENTS.md");
 const GENRES = ["dashboard", "report", "tech-spec", "product-spec", "manual", "decision", "roadmap", "simulation"];
 const HTML_PRESETS = {
   page: ["letter", "a3", "a4-landscape", "a3-landscape"],
@@ -323,6 +327,7 @@ function withCanonicalKit(base, canonical) {
 const USAGE = [
   "usage: node scripts/forge.mjs build --project <dir> --spec spec.json --body body.html [--authoring a.js] [--out <path>]",
   "       node scripts/forge.mjs check <artifact.html>... [--json]",
+  "       node scripts/forge.mjs components",
 ].join("\n");
 
 const usageError = (reason) => Object.assign(new Error(reason), { usage: true });
@@ -871,6 +876,10 @@ function main(argv) {
     console.log(build(parseFlags(args, ["project", "spec", "body", "authoring", "out"])).lines.join("\n"));
   } else if (command === "check") {
     runCheck(args);
+  } else if (command === "components") {
+    if (args.length) throw usageError("components takes no arguments");
+    // written as read (no trailing newline added): stdout is the file, byte for byte
+    process.stdout.write(readText(COMPONENTS_SHEET));
   } else {
     throw usageError(command ? "unknown command " + command : "missing command");
   }
