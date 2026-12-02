@@ -334,16 +334,17 @@ Where things live after `npm run install:agent`:
 
 ### Verifying an artifact
 
-`node scripts/check-render.mjs artifacts/<name>.html` opens the artifact headless in a Chrome or Chromium that is already on the machine and prints one compact block with what a reader would see:
+`node scripts/check-render.mjs artifacts/<name>.html` opens the artifact headless in a Chrome or Chromium that is already on the machine and prints one compact block with what a reader would see (here for `examples/roadmap-platform-2027h1.html`):
 
 ```text
-render check  artifacts/plan.html
+render check  examples/roadmap-platform-2027h1.html
 browser       Google Chrome 158.0.8127.36 · viewport 1280×800 · 2.0 s
 console       0 errors · 0 warnings
 diagrams      1
-  gantt   rendered · viewBox 1265×196 · applied 702×109 · fit 0.56 · text 7.2 px · WARN fit < 0.6
+  gantt   rendered · viewBox 1265×196 · applied 702×109 · fit 0.55 · text 7.2 px · WARN fit < 0.6 · WARN text < 9 px
+charts        n/a (no Chart.js)
 doc           TOC 8 entries · scrollspy ok · Ctrl+K palette ok
-identity      title "Platform Roadmap — H1 2027" · stamp "2026-11-24" · footer "Source: docs/plan.md"
+identity      title "Platform Roadmap — H1 2027" · stamp "2026-11-24" · footer "Source: docs/roadmap-h1-2027.md"
 print         data-print-ready true · light clones 1/1
 OK
 ```
