@@ -24,6 +24,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - Template Document Kit comment now points to `tests/kit.test.ts` instead of the removed `design_draft.md`; examples regenerated (`npm run make-examples -- --with-geo`).
+- `artifact-forger` skill, "Prefer delegation": the parent passes the `subagent` tool's `model` argument as its own model with a `:medium` thinking-level suffix (`<provider>/<model>:medium`) — thinking is counted as output and dominated the subagent's cost at the inherited `high`. A call refused because of the suffix is retried without it, never routed to inline generation. Persistent alternative: `subagents.agentOverrides.artifact-forger.model` in `.pi/settings.json`, set to `<provider>/<model>:medium`. Follow-up recorded in `docs/plan-diagram-design-integration.md` §3.6: the `diagram-design` routing keeps `high` once phase 2 lands.
 
 ### Fixed
 
