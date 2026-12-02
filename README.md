@@ -27,6 +27,7 @@ Extracted from `../pi-elephant-goldfish` (which uses it to make EGM plans review
 - Project bootstrap of the versioned design contract (`contract:artifact-forger v4`); stale templates detected, never edited — upgrade by full re-bootstrap.
 - Versioned PDF export: `npm run make:pdf` regenerates the reference PDFs in `examples/pdf/`; `python3 scripts/export_pdf.py <artifact.html>` exports any artifact (Python Playwright, never auto-installed).
 - `examples/` — one sample artifact per use case with a navigable [`index`](examples/index.html), regenerable via `npm run make-examples`.
+- `scripts/forge.mjs` — assembles an artifact from a spec + body on the design contract without the agent reading the template (`build`), and validates artifact structure (`check`); Node built-ins only. `scripts/make-examples.mjs` is built on it.
 
 | Piece | Path | Role |
 | --- | --- | --- |

@@ -1,0 +1,630 @@
+// scripts/forge.mjs: the artifact assembler (`build`) and the structural
+// validator (`check`). Behaviour is exercised through the exported entry
+// points where that is enough and through the CLI (spawnSync, as
+// tests/export.test.ts does) for what only the CLI shows: exit codes, the
+// stdout report, bootstrap, refusals. Importing the module in this same
+// process is the import-purity test: it must write and print nothing.
+import { afterEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { CHART_TAG, END, KIT_END, KIT_START, MERMAID_TAG, START, build, check } from "../scripts/forge.mjs";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const FORGE = resolve(ROOT, "scripts/forge.mjs");
+const TEMPLATE_PATH = resolve(ROOT, "resources/artifact-forger/_template.html");
+const TEMPLATE = readFileSync(TEMPLATE_PATH, "utf8");
+const FIXTURES = resolve(ROOT, "tests/fixtures");
+const read = (path: string) => readFileSync(path, "utf8");
+
+type Failure = { line: number | null; message: string };
+interface Project {
+  dir: string;
+  spec: string;
+  body?: string;
+  authoring?: string;
+}
+
+const STALE_NOTICE = "stale template v3 (canonical v4) · prints with the old print mode";
+const BASE_SPEC = {
+  genre: "report",
+  title: "Tiny Report",
+  badge: "Report",
+  subtitle: "Platform team · 2026-11-25 · sample data",
+  identity: { date: "2026-11-25" },
+};
+const TINY_BODY = `
+  <div class="doc">
+    <article class="doc-body">
+      <p>Body.</p>
+      <div class="doc-footer">Markdown remains the source of truth — this artifact is a projection for review.</div>
+    </article>
+  </div>`;
+const KIT_BLOCK = TEMPLATE.slice(TEMPLATE.indexOf(KIT_START), TEMPLATE.indexOf(KIT_END) + KIT_END.length);
+const STARTER = TEMPLATE.slice(TEMPLATE.indexOf(START), TEMPLATE.indexOf(END) + END.length);
+const IDENTITY_PLACEHOLDER =
+  '  <meta name="artifact-version" content="" />\n' +
+  '  <meta name="artifact-date" content="" />\n' +
+  '  <meta name="artifact-status" content="" />\n' +
+  '  <meta name="artifact-source" content="" />';
+
+const dirs: string[] = [];
+const tmp = () => {
+  const dir = mkdtempSync(join(tmpdir(), "forge-"));
+  dirs.push(dir);
+  return dir;
+};
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const run = (args: string[], cwd = ROOT) => spawnSync("node", [FORGE, ...args], { cwd, encoding: "utf8" });
+const count = (html: string, needle: string) => html.split(needle).length - 1;
+const messages = (html: string) => check(html).failures.map((failure: Failure) => failure.message);
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A temp directory holding spec.json, body.html and (optionally) authoring.js for one build. */
+function project(spec: object, body?: string, authoring?: string): Project {
+  const dir = tmp();
+  const paths: Project = { dir, spec: join(dir, "spec.json") };
+  writeFileSync(paths.spec, JSON.stringify(spec));
+  if (body !== undefined) {
+    paths.body = join(dir, "body.html");
+    writeFileSync(paths.body, body);
+  }
+  if (authoring !== undefined) {
+    paths.authoring = join(dir, "authoring.js");
+    writeFileSync(paths.authoring, authoring);
+  }
+  return paths;
+}
+
+/** CLI build of `p` on `projectDir` (its own template copy); returns the result and the artifact text when written. */
+function buildIn(projectDir: string, p: Project, out = join(p.dir, "out.html")) {
+  const args = ["build", "--project", projectDir, "--spec", p.spec];
+  if (p.body) args.push("--body", p.body);
+  if (p.authoring) args.push("--authoring", p.authoring);
+  args.push("--out", out);
+  const result = run(args);
+  return { result, out, html: existsSync(out) ? read(out) : null };
+}
+
+/** A project directory whose template copy is `template` with its marker lowered to v3. */
+function staleProject(template: string) {
+  const dir = tmp();
+  mkdirSync(join(dir, "artifacts"));
+  writeFileSync(join(dir, "artifacts", "_template.html"), template.replace("contract:artifact-forger v4", "contract:artifact-forger v3"));
+  return dir;
+}
+
+describe("forge build", () => {
+  it("leaves every shared template region byte-identical, in order, around the replaced ones", () => {
+    const p = project(BASE_SPEC, TINY_BODY);
+    const { out } = build({ project: join(p.dir, "proj"), spec: p.spec, body: p.body });
+    const html = read(out);
+
+    // the shared script block and the kit are the template's own slices
+    expect(html).toContain(TEMPLATE.slice(TEMPLATE.indexOf(END) + END.length, TEMPLATE.indexOf(KIT_START)));
+    expect(html).toContain(KIT_BLOCK);
+
+    // every template line outside the replaced regions appears in the output, in order
+    const lines = TEMPLATE.split("\n");
+    const skip = new Set<number>();
+    const placeholders = /<title>Artifact Template|Artifact Title|Concise subtitle|artifact-(version|date|status|source)" content=""|^\s*Template$/;
+    lines.forEach((line, i) => {
+      if (placeholders.test(line) || line === CHART_TAG.trimEnd() || line === MERMAID_TAG.trimEnd()) skip.add(i);
+    });
+    for (let i = lines.findIndex((l) => l.includes(START)); i <= lines.findIndex((l) => l.includes(END)); i++) skip.add(i);
+    const badgeSpan = lines.findIndex((l) => l.includes("px-2 py-0.5 rounded-full"));
+    skip.add(badgeSpan); // the badge span collapses onto one line …
+    skip.add(badgeSpan + 2); // … and its closing tag is consumed with it
+    const output = html.split("\n");
+    let cursor = 0;
+    for (const [i, line] of lines.entries()) {
+      if (skip.has(i)) continue;
+      while (cursor < output.length && output[cursor] !== line) cursor++;
+      expect(cursor < output.length, "template line missing or out of order: " + line.trim()).toBe(true);
+      cursor++;
+    }
+    // the replaced regions carry the spec's values
+    expect(html).toContain("<title>Tiny Report</title>");
+    expect(html).toContain('<h1 class="text-base font-semibold tracking-tight truncate">Tiny Report</h1>');
+    expect(html).toContain('<span class="text-[11px] font-medium px-2 py-0.5 rounded-full" style="background: var(--surface-muted); color: var(--text-muted); border: 1px solid var(--border);">Report</span>');
+    expect(html).toContain('<p class="text-xs truncate" style="color: var(--text-muted);">Platform team · 2026-11-25 · sample data</p>');
+    expect(html).toContain('<meta name="artifact-date" content="2026-11-25" />');
+    expect(html).not.toContain('content=""');
+    expect(html).not.toContain(START);
+    expect(html).toContain(TINY_BODY.trim() + "\n\n\n  <script>");
+  });
+
+  it("reproduces examples/dataset-explorer-spend.html byte for byte through the CLI (strip by auto-detect)", () => {
+    const dir = tmp();
+    const out = join(dir, "out.html");
+    const result = run([
+      "build",
+      "--project",
+      join(dir, "proj"),
+      "--spec",
+      join(FIXTURES, "dataset-explorer-spend.spec.json"),
+      "--body",
+      join(FIXTURES, "dataset-explorer-spend.body.html"),
+      "--out",
+      out,
+    ]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(out).equals(readFileSync(resolve(ROOT, "examples/dataset-explorer-spend.html")))).toBe(true);
+    expect(result.stdout).toContain("wrote " + out + " (100639 bytes)");
+    expect(result.stdout).toContain("contract:artifact-forger v4");
+    expect(result.stdout).toContain("chart.js@4.4.7 stripped · mermaid@11.4.1 stripped · lucide@0.460.0 kept");
+    expect(result.stdout).toContain("bootstrapped");
+  });
+
+  it("detects the CDN tags the content needs and lets strip overrides flip the decision", () => {
+    const cases: [string, object, string | undefined, boolean, boolean][] = [
+      ["<canvas> keeps Chart.js, strips Mermaid", {}, '<div class="doc"><canvas id="c"></canvas></div>', true, false],
+      ["a .diagram-stage keeps Mermaid, strips Chart.js", {}, '<div class="doc"><div class="diagram-stage"></div></div>', false, true],
+      ["a diagrams entry keeps Mermaid, strips Chart.js", { diagrams: { flow: "flowchart LR\n  A --> B" } }, '<div class="doc"></div>', false, true],
+      ["a plain body strips both", {}, TINY_BODY, false, false],
+      ["strip.chart keeps what the body does not use", { strip: { chart: true } }, TINY_BODY, true, false],
+      ["strip.mermaid strips what the body uses", { strip: { mermaid: false } }, '<div class="doc"><div class="diagram-stage"></div></div>', false, false],
+      ["strip flips both", { strip: { chart: true, mermaid: false } }, '<div class="doc"><div class="diagram-stage"></div><canvas></canvas></div>', true, false],
+    ];
+    for (const [name, overrides, body, chart, mermaid] of cases) {
+      const { html, result } = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, ...overrides }, body));
+      expect(result.status, name + ": " + result.stderr).toBe(0);
+      expect(html!.includes(CHART_TAG), name).toBe(chart);
+      expect(html!.includes(MERMAID_TAG), name).toBe(mermaid);
+      expect(result.stdout, name).toContain("lucide@0.460.0 kept");
+    }
+    // a dashboard without a body keeps the starter, so it keeps both
+    const dashboard = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, genre: "dashboard" }));
+    expect(dashboard.result.status, dashboard.result.stderr).toBe(0);
+    expect(dashboard.html).toContain(CHART_TAG);
+    expect(dashboard.html).toContain(MERMAID_TAG);
+  });
+
+  it("rejects strip.lucide with the reason spelled out", () => {
+    const { result, out } = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, strip: { lucide: true } }, TINY_BODY));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("lucide.createIcons()");
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("bootstraps a missing project template, never modifies an existing one, and refuses --out on it", () => {
+    const p = project(BASE_SPEC, TINY_BODY);
+    const projectDir = join(p.dir, "proj");
+    const projectTemplate = join(projectDir, "artifacts", "_template.html");
+
+    // missing copy: created byte-equal to the canonical template and reported on stdout
+    const first = buildIn(projectDir, p);
+    expect(first.result.status, first.result.stderr).toBe(0);
+    expect(readFileSync(projectTemplate).equals(readFileSync(TEMPLATE_PATH))).toBe(true);
+    expect(first.result.stdout).toContain("bootstrapped");
+
+    // an existing copy with a sentinel comment stays byte-identical, and the artifact carries the sentinel
+    const withSentinel = "<!-- sentinel -->\n" + TEMPLATE;
+    writeFileSync(projectTemplate, withSentinel);
+    const again = buildIn(projectDir, p, join(p.dir, "out2.html"));
+    expect(again.result.status, again.result.stderr).toBe(0);
+    expect(again.result.stdout).not.toContain("bootstrapped");
+    expect(read(projectTemplate)).toBe(withSentinel);
+    expect(again.html!.startsWith("<!-- sentinel -->\n<!DOCTYPE html>")).toBe(true);
+
+    // --out aimed at the project template: refused, directly and through a symlink
+    const listing = readdirSync(join(projectDir, "artifacts")).sort();
+    const direct = buildIn(projectDir, p, projectTemplate);
+    expect(direct.result.status).toBe(1);
+    expect(direct.result.stderr).toContain("--out would overwrite the project template");
+    const alias = join(p.dir, "alias.html");
+    symlinkSync(projectTemplate, alias);
+    const viaLink = buildIn(projectDir, p, alias);
+    expect(viaLink.result.status).toBe(1);
+    expect(viaLink.result.stderr).toContain("--out would overwrite the project template");
+    expect(read(projectTemplate)).toBe(withSentinel);
+    expect(readdirSync(join(projectDir, "artifacts")).sort()).toEqual(listing);
+
+    // this repo's own project template is a symlink to the canonical one: the current, plain build path
+    const repo = project({ ...BASE_SPEC, title: "Repo Build" }, TINY_BODY);
+    const inRepo = build({ project: ROOT, spec: repo.spec, body: repo.body, out: join(repo.dir, "repo.html") });
+    expect(inRepo.lines.join("\n")).not.toContain("bootstrapped");
+    expect(inRepo.lines.join("\n")).not.toContain("stale");
+    expect(read(inRepo.out)).toContain("<title>Repo Build</title>");
+  });
+
+  it("builds a stale document on its own copy with exactly one canonical kit, and prints the notice", () => {
+    const p = project(BASE_SPEC, TINY_BODY, "\n    console.log('authoring');\n  ");
+    const noKit = TEMPLATE.slice(0, TEMPLATE.indexOf(KIT_START)) + TEMPLATE.slice(TEMPLATE.indexOf(KIT_END) + KIT_END.length);
+
+    // kit absent from the project copy: the canonical kit is appended before </body>
+    const staleDir = staleProject(noKit);
+    const out = join(p.dir, "stale-out.html");
+    const built = buildIn(staleDir, p, out);
+    expect(built.result.status, built.result.stderr).toBe(0);
+    expect(built.result.stdout).toContain(STALE_NOTICE);
+    expect(count(built.html!, KIT_START)).toBe(1);
+    expect(count(built.html!, KIT_END)).toBe(1);
+    expect(built.html!.slice(built.html!.indexOf(KIT_START), built.html!.indexOf(KIT_END) + KIT_END.length)).toBe(KIT_BLOCK);
+    expect(built.html).toContain("<script>\nconsole.log('authoring');\n</script>\n  " + KIT_START);
+    expect(built.html).toContain("contract:artifact-forger v3");
+    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(noKit.replace("contract:artifact-forger v4", "contract:artifact-forger v3"));
+
+    // kit kept but modified: a sentinel inside it is swapped for the canonical block
+    const sentinelKit = TEMPLATE.replace(KIT_START, KIT_START + "\n  <!-- sentinel -->");
+    const second = buildIn(staleProject(sentinelKit), p, join(p.dir, "stale-out2.html"));
+    expect(second.result.status, second.result.stderr).toBe(0);
+    expect(second.result.stdout).toContain(STALE_NOTICE);
+    expect(second.html).not.toContain("<!-- sentinel -->");
+    expect(second.html!.slice(second.html!.indexOf(KIT_START), second.html!.indexOf(KIT_END) + KIT_END.length)).toBe(KIT_BLOCK);
+    expect(count(second.html!, KIT_START)).toBe(1);
+
+    // a dashboard on a stale base gets the notice and no kit action
+    const dashboard = project({ ...BASE_SPEC, genre: "dashboard" });
+    const dash = buildIn(staleProject(noKit), dashboard, join(dashboard.dir, "dash.html"));
+    expect(dash.result.status, dash.result.stderr).toBe(0);
+    expect(dash.result.stdout).toContain(STALE_NOTICE);
+    expect(dash.html).not.toContain(KIT_START);
+
+    // without its starter markers the stale copy lacks a content region: error, nothing written
+    const noStarter = noKit.replace(START, "").replace(END, "");
+    const failed = buildIn(staleProject(noStarter), p, join(p.dir, "never.html"));
+    expect(failed.result.status).toBe(1);
+    expect(failed.result.stderr).toContain("starter marker not found: " + START);
+    expect(existsSync(failed.out)).toBe(false);
+  });
+
+  it("warns and skips missing metadata regions on a stale base, but fails on missing content regions", () => {
+    const preV4 = TEMPLATE.replace(IDENTITY_PLACEHOLDER + "\n", "").replace('<html lang="en"', "<html>");
+    const p = project({ ...BASE_SPEC, html: { page: "a4-landscape" } }, TINY_BODY);
+    const staleDir = staleProject(preV4);
+    const out = join(p.dir, "warned.html");
+    const stale = buildIn(staleDir, p, out);
+    expect(stale.result.status, stale.result.stderr).toBe(0);
+    expect(stale.result.stdout).toContain(STALE_NOTICE);
+    expect(stale.result.stdout).toContain("warning: identity meta placeholders not found");
+    expect(stale.result.stdout).toContain('warning: <html lang="en" not found');
+    expect(stale.result.stdout.match(/warning:/g)).toHaveLength(2);
+    expect(stale.html).not.toContain('name="artifact-date"');
+    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(preV4.replace("contract:artifact-forger v4", "contract:artifact-forger v3"));
+
+    // the same gaps on a current base are errors
+    const currentDir = tmp();
+    mkdirSync(join(currentDir, "artifacts"));
+    writeFileSync(join(currentDir, "artifacts", "_template.html"), preV4);
+    const strict = buildIn(currentDir, p, join(p.dir, "strict.html"));
+    expect(strict.result.status).toBe(1);
+    expect(strict.result.stderr).toContain("identity meta placeholders not found");
+    expect(existsSync(strict.out)).toBe(false);
+
+    // diagrams requested on a copy without the MERMAID_DIAGRAMS block: fails naming the region, stale or current
+    const noDiagrams = TEMPLATE.replace(/const MERMAID_DIAGRAMS = \{[\s\S]*?\n    \};/, "");
+    const withDiagram = project({ ...BASE_SPEC, diagrams: { flow: "flowchart LR\n  A --> B" } }, TINY_BODY);
+    const noDiagramDir = tmp();
+    mkdirSync(join(noDiagramDir, "artifacts"));
+    writeFileSync(join(noDiagramDir, "artifacts", "_template.html"), noDiagrams);
+    for (const dir of [noDiagramDir, staleProject(noDiagrams)]) {
+      const missing = buildIn(dir, withDiagram, join(withDiagram.dir, "never.html"));
+      expect(missing.result.status).toBe(1);
+      expect(missing.result.stderr).toContain("MERMAID_DIAGRAMS block not found");
+      expect(existsSync(missing.out)).toBe(false);
+    }
+  });
+
+  it("inserts every value literally — `$&`, `$'` and `$1` never act as replacement patterns", () => {
+    const title = "Cost $1M — $& check $' now $$";
+    const p = project({ ...BASE_SPEC, title, diagrams: { flow: "flowchart LR\n  A[$& cost $1] --> B[x]" } }, TINY_BODY);
+    const { html, result } = buildIn(join(p.dir, "proj"), p);
+    expect(result.status, result.stderr).toBe(0);
+    expect(html).toContain("<title>" + title + "</title>");
+    expect(html).toContain('<h1 class="text-base font-semibold tracking-tight truncate">' + title + "</h1>");
+    expect(html).toContain("      flow: `\nflowchart LR\n  A[$& cost $1] --> B[x]\n      `");
+    // the default output name follows the title's kebab case, inside the project's artifacts/
+    const defaulted = build({ project: p.dir, spec: p.spec, body: p.body });
+    expect(defaulted.out).toBe(join(p.dir, "artifacts", "cost-1m-check-now.html"));
+    expect(read(defaulted.out)).toContain("<title>" + title + "</title>");
+  });
+
+  it("places a dashboard body between the starter markers and keeps the starter verbatim without one", () => {
+    const withBody = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, genre: "dashboard" }, '<main class="x">hi</main>'));
+    expect(withBody.result.status, withBody.result.stderr).toBe(0);
+    expect(withBody.html).toContain(START + '\n<main class="x">hi</main>\n  ' + END);
+    expect(count(withBody.html!, START)).toBe(1);
+    const starter = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, genre: "dashboard" }));
+    expect(starter.html!.slice(starter.html!.indexOf(START), starter.html!.indexOf(END) + END.length)).toBe(STARTER);
+    // replaceStarter: true on a dashboard behaves like a document
+    const replaced = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, genre: "dashboard", replaceStarter: true }, '<main class="x">hi</main>'));
+    expect(replaced.html).not.toContain(START);
+    expect(replaced.html).toContain('<main class="x">hi</main>\n\n\n  <script>');
+  });
+
+  it("rejects content that would break the inline script, naming the problem and writing nothing", () => {
+    const three = '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>';
+    const cases: [string, object, string | undefined, string][] = [
+      ["</script in the authoring JS", {}, "console.log('</script>');", '</script" would end the inline script early'],
+      ["</SCRIPT in a diagram source", { diagrams: { flow: "A --> B\n  </SCRIPT>" } }, undefined, "diagrams.flow: "],
+      ["a backtick in a diagram source", { diagrams: { flow: "A --> `B`" } }, undefined, "backtick"],
+      ["${ in a diagram source", { diagrams: { flow: "A --> ${B}" } }, undefined, "backtick"],
+      ["@latest", { extraScripts: [three.replace("@0.147.0", "@latest")] }, undefined, "@latest"],
+      ["an unversioned URL", { extraScripts: ['<script src="https://cdn.tailwindcss.com"></script>'] }, undefined, "unversioned"],
+      ["http://", { extraScripts: [three.replace("https://", "http://")] }, undefined, "http://"],
+      ["extra attributes", { extraScripts: [three.replace("></script>", ' onload="init()"></script>')] }, undefined, "attributes"],
+      ["a tag with a body", { extraScripts: [three.replace("></script>", ">init()</script>")] }, undefined, "body"],
+      ["not a script tag", { extraScripts: [three.replace("<script", "<link").replace("src=", "href=")] }, undefined, "not a <script"],
+    ];
+    for (const [name, overrides, authoring, expected] of cases) {
+      const { result, out } = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, ...overrides }, TINY_BODY, authoring), join(tmp(), "never.html"));
+      expect(result.status, name).toBe(1);
+      expect(result.stderr, name).toContain(expected);
+      expect(existsSync(out), name).toBe(false);
+    }
+    // every registry tag is accepted, and backticks stay legal in authoring JS
+    const registry = [
+      three,
+      '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.0/dist/cytoscape.min.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/d3-geo@3.1.1/dist/d3-geo.min.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>',
+    ];
+    const ok = buildIn(
+      join(tmp(), "proj"),
+      project({ ...BASE_SPEC, extraScripts: registry, html: { page: "a3", printMode: "as-is" } }, TINY_BODY, "const label = `ok ${1}`;")
+    );
+    expect(ok.result.status, ok.result.stderr).toBe(0);
+    for (const tag of registry) expect(ok.html).toContain(tag);
+    expect(ok.html).toMatch(/<html lang="en" data-page="a3" data-print-mode="as-is" data-theme="light">/);
+    expect(ok.html).toContain(registry.join("\n") + "\n</head>");
+    expect(ok.html).toContain("<script>\nconst label = `ok ${1}`;\n</script>\n  " + KIT_START);
+  });
+
+  it("fails on an invalid spec or input, naming the field or the file, before writing anything", () => {
+    const cases: [string, string, string][] = [
+      ["unknown genre", JSON.stringify({ ...BASE_SPEC, genre: "essay" }), 'spec.genre: unknown genre "essay"'],
+      ["missing title", JSON.stringify({ ...BASE_SPEC, title: undefined }), "spec.title: required"],
+      ["empty subtitle", JSON.stringify({ ...BASE_SPEC, subtitle: " " }), "spec.subtitle: required"],
+      ["bad date", JSON.stringify({ ...BASE_SPEC, identity: { date: "Nov 25" } }), "spec.identity.date: required as YYYY-MM-DD"],
+      ["unknown html preset", JSON.stringify({ ...BASE_SPEC, html: { page: "a5" } }), "spec.html.page: unknown value"],
+      ["unknown strip key", JSON.stringify({ ...BASE_SPEC, strip: { tailwind: true } }), "spec.strip.tailwind: unknown key"],
+      ["not an object", JSON.stringify([]), "spec: must be a JSON object"],
+      ["unparsable", "{ genre:", "spec.json: invalid JSON"],
+    ];
+    const body = join(FIXTURES, "dataset-explorer-spend.body.html");
+    for (const [name, spec, expected] of cases) {
+      const dir = tmp();
+      writeFileSync(join(dir, "spec.json"), spec);
+      const out = join(dir, "never.html");
+      const result = run(["build", "--project", dir, "--spec", "spec.json", "--body", body, "--out", out], dir);
+      expect(result.status, name).toBe(1);
+      expect(result.stderr, name).toContain(expected);
+      expect(existsSync(out), name).toBe(false);
+      expect(existsSync(join(dir, "artifacts")), name).toBe(false);
+    }
+    // a body is required whenever the starter is replaced; usage errors print the usage line
+    const p = project(BASE_SPEC);
+    const never = join(p.dir, "never.html");
+    const noBody = run(["build", "--project", p.dir, "--spec", p.spec, "--out", never]);
+    expect(noBody.status).toBe(1);
+    expect(noBody.stderr).toContain("--body is required");
+    expect(noBody.stderr).toContain("usage:");
+    expect(existsSync(never)).toBe(false);
+    expect(run(["build", "--project", p.dir, "--out", "x.html"]).stderr).toContain("--spec is required");
+    expect(run(["bogus"]).stderr).toContain("usage:");
+    expect(run([]).stderr).toContain("usage:");
+    // unreadable inputs are named
+    const missingBody = run(["build", "--project", p.dir, "--spec", p.spec, "--body", join(p.dir, "nope.html"), "--out", never]);
+    expect(missingBody.status).toBe(1);
+    expect(missingBody.stderr).toContain("cannot read " + join(p.dir, "nope.html"));
+    // a project template without a contract marker is refused before anything is written
+    const odd = tmp();
+    mkdirSync(join(odd, "artifacts"));
+    writeFileSync(join(odd, "artifacts", "_template.html"), "<!DOCTYPE html><html><body>x</body></html>");
+    const noMarker = run(["build", "--project", odd, "--spec", p.spec, "--body", body, "--out", never]);
+    expect(noMarker.status).toBe(1);
+    expect(noMarker.stderr).toContain("project template has no contract:artifact-forger marker");
+    expect(existsSync(never)).toBe(false);
+  });
+
+  it("rejects an empty --body or --authoring file by name — never a silent keep of the starter", () => {
+    const spec = join(FIXTURES, "dataset-explorer-spend.spec.json");
+    for (const [name, content] of [
+      ["zero-byte", ""],
+      ["whitespace-only", " \n\t\n"],
+    ]) {
+      // a report whose --body file is empty: the starter must not survive, so the build refuses the input
+      const dir = tmp();
+      const body = join(dir, "body.html");
+      writeFileSync(body, content);
+      const out = join(dir, "never.html");
+      const result = run(["build", "--project", join(dir, "proj"), "--spec", spec, "--body", body, "--out", out]);
+      expect(result.status, name).toBe(1);
+      expect(result.stderr, name).toContain(body + ": empty body");
+      expect(existsSync(out), name).toBe(false);
+      expect(existsSync(join(dir, "proj")), name).toBe(false); // refused before the bootstrap
+      // the same file as a dashboard body, and as the authoring JS of a valid build
+      writeFileSync(join(dir, "spec.json"), JSON.stringify({ ...BASE_SPEC, genre: "dashboard" }));
+      const dash = run(["build", "--project", join(dir, "proj"), "--spec", join(dir, "spec.json"), "--body", body, "--out", out]);
+      expect(dash.status, name).toBe(1);
+      expect(dash.stderr, name).toContain(body + ": empty body");
+      const authored = run([
+        "build",
+        "--project",
+        join(dir, "proj"),
+        "--spec",
+        spec,
+        "--body",
+        join(FIXTURES, "dataset-explorer-spend.body.html"),
+        "--authoring",
+        body,
+        "--out",
+        out,
+      ]);
+      expect(authored.status, name).toBe(1);
+      expect(authored.stderr, name).toContain(body + ": empty authoring JS");
+      expect(existsSync(join(dir, "proj")), name).toBe(false);
+    }
+  });
+});
+
+describe("forge check", () => {
+  const examples = readdirSync(resolve(ROOT, "examples"))
+    .filter((f) => f.endsWith(".html") && f !== "index.html")
+    .sort()
+    .map((f) => join("examples", f));
+
+  /** A minimal well-formed document around `body`, for the inline-JS rules. */
+  const doc = (body: string) =>
+    [
+      "<!DOCTYPE html>",
+      '<html lang="en">',
+      "<head>",
+      "<!-- contract:artifact-forger v4 -->",
+      '<meta name="artifact-date" content="2026-11-25" />',
+      "</head>",
+      "<body>",
+      body,
+      "</body>",
+      "</html>",
+    ].join("\n");
+
+  it("passes on every example, reporting its contract version; the gallery fails on identity only", () => {
+    const result = run(["check", ...examples]);
+    expect(result.stderr).toBe("");
+    expect(result.stdout.split("\n").filter(Boolean)).toEqual(examples.map((file) => file + ": ok (contract v4)"));
+    expect(result.status).toBe(0);
+    const gallery = run(["check", "examples/index.html"]);
+    expect(gallery.status).toBe(1);
+    expect(gallery.stdout).toMatch(/^examples\/index\.html:\d+: artifact-date must be YYYY-MM-DD/m);
+    expect(gallery.stdout.trim().split("\n")).toHaveLength(1);
+    // exit 1 as soon as one file fails
+    expect(run(["check", ...examples, "examples/index.html"]).status).toBe(1);
+  });
+
+  it("names every failure on a mutated copy — rule term and line — in plain output and in --json", () => {
+    const source = read(resolve(ROOT, "examples/report-sprint-42.html"));
+    // [name, mutation, the rule's key term, unlined: the rule reports no line number (the envelope has none)]
+    const cases: [string, (html: string) => string, RegExp, boolean?][] = [
+      ["orphan kit marker", (h) => h.replace(KIT_END + "\n", ""), /unpaired <!-- GENRE:DOCUMENT KIT -->/],
+      ["removed kit </script>", (h) => h.replace("\n  </script>\n  " + KIT_END, "\n  " + KIT_END), /unbalanced <script>/],
+      ["emptied artifact-date", (h) => h.replace(/name="artifact-date" content="[^"]*"/, 'name="artifact-date" content=""'), /artifact-date must be/],
+      ["lucide@latest", (h) => h.replace("lucide@0.460.0", "lucide@latest"), /@latest/],
+      ["injected fetch", (h) => h.replace("<!-- Sticky Header -->", "<script>fetch('x')</script>\n  <!-- Sticky Header -->"), /fetch\(/],
+      ["injected import statement", (h) => h.replace("    const DEFAULT_PALETTE", "    import x from './x.js'\n    const DEFAULT_PALETTE"), /\b\d+: import/],
+      ["injected export statement", (h) => h.replace("    const DEFAULT_PALETTE", "    export const x = 1\n    const DEFAULT_PALETTE"), /\b\d+: export/],
+      ["figure renumbered", (h) => h.replace("Fig. 1 — Sprint 42", "Fig. 2 — Sprint 42"), /Fig\. 1 expected, found Fig\. 2/],
+      ["marker inside content", (h) => h.replace('<article class="doc-body">', '<article class="doc-body"><p>see GENRE:DOCUMENT KIT</p>'), /GENRE: marker inside content/],
+      ["footer element removed", (h) => h.replace(/<div class="doc-footer">[^<]*<\/div>/, ""), /doc-footer missing/],
+      ["missing doctype", (h) => h.replace("<!DOCTYPE html>", ""), /missing <!DOCTYPE html>/, true],
+      ["escape leftovers", (h) => h.replace('<article class="doc-body">', '<article class="doc-body"><p>a &lt; b and a \\_ b</p>'), /&lt;/],
+      ["module script", (h) => h.replace('<script src="https://cdn.tailwindcss.com"></script>', '<script type="module">export default 1</script>'), /import\/export/],
+    ];
+    for (const [name, mutate, term, unlined] of cases) {
+      const file = join(tmp(), "copy.html");
+      writeFileSync(file, mutate(source));
+      const prefix = "^" + escapeRegExp(file) + (unlined ? ": " : ":\\d+: ");
+      const plain = run(["check", file]);
+      expect(plain.status, name).toBe(1);
+      const lines = plain.stdout.trim().split("\n");
+      expect(lines.length, name).toBeGreaterThan(0);
+      for (const line of lines) expect(line, name).toMatch(new RegExp(prefix));
+      expect(plain.stdout, name).toMatch(term);
+      const json = run(["check", file, "--json"]);
+      expect(json.status, name).toBe(plain.status);
+      const entries = JSON.parse(json.stdout);
+      expect(entries, name).toHaveLength(1);
+      expect(entries[0].file, name).toBe(file);
+      expect(entries[0].passed, name).toBe(false);
+      expect(entries[0].failures.join("\n"), name).toMatch(term);
+      expect(entries[0].failures.join("\n"), name).toMatch(unlined ? /^missing <!DOCTYPE html>/ : /^\d+: /m);
+    }
+    // several files keep their argument order; a passing one is reported as such
+    const good = join(tmp(), "good.html");
+    writeFileSync(good, source);
+    const bad = join(tmp(), "bad.html");
+    writeFileSync(bad, source.replace("lucide@0.460.0", "lucide@latest"));
+    const mixed = JSON.parse(run(["check", bad, good, "--json"]).stdout);
+    expect(mixed.map((entry: { file: string }) => entry.file)).toEqual([bad, good]);
+    expect(mixed.map((entry: { passed: boolean }) => entry.passed)).toEqual([false, true]);
+    expect(mixed[1].failures).toEqual([]);
+    expect(mixed[1].contract).toBe("v4");
+    expect(run(["check", bad, good]).stdout).toContain(good + ": ok (contract v4)");
+  });
+
+  it("gives an artifact with omitted end tags the same verdict as its well-formed twin", () => {
+    const body =
+      '<div class="doc"><article class="doc-body"><h2>Scope</h2><p>Prose with a &lt; leftover</p><ul><li>one</li><li>two</li></ul>' +
+      '<figure class="doc-figure"><figcaption>Fig. 1 — the pipeline</figcaption></figure>' +
+      '<pre class="doc-code"><code>a &lt; b</code></pre>' +
+      '<div class="doc-footer">Markdown remains the source of truth — this artifact is a projection for review.</div></article></div>';
+    const sloppy = body.replace("</p><ul>", "<ul>").replace("</li><li>", "<li>").replace("</li></ul>", "</ul>");
+    const tidy = check(doc(body));
+    expect(tidy.contract).toBe("v4");
+    expect(tidy.failures).toHaveLength(1);
+    expect(tidy.failures[0].message).toContain("&lt;");
+    expect(check(doc(sloppy)).failures).toEqual(tidy.failures);
+    // the same through built artifacts: footer found, figure numbered, the <pre> accepted
+    const verdicts = [body, sloppy].map((content) => check(buildIn(join(tmp(), "proj"), project(BASE_SPEC, "\n  " + content + "\n")).html!).failures);
+    expect(verdicts[1]).toEqual(verdicts[0]);
+    expect(verdicts[0].map((failure: Failure) => failure.message)).toEqual(tidy.failures.map((failure: Failure) => failure.message));
+  });
+
+  it("reads inline JS as JS: statements fail, the same words inside longer tokens or comments pass", () => {
+    expect(messages(doc("<script>const importctl = 1; // import x from './x.js'\nconst s = \"Batch import behind flag\"; const exports_ = 2;</script>"))).toEqual([]);
+    expect(messages(doc('<script type="application/json">{"a": "fetch(x) import(y)"}</script>'))).toEqual([]);
+    expect(messages(doc("<script>\n  import x from './x.js'\n</script>"))[0]).toContain("import");
+    expect(messages(doc("<script>import('./x.js')</script>"))[0]).toContain("import(");
+    expect(messages(doc("<script>const f = fetch('/x')</script>"))[0]).toContain("fetch(");
+    expect(messages(doc("<script>export default 1</script>"))[0]).toContain("export");
+  });
+
+  it("reads structure, not substrings: script bodies, CSS selectors and comments are not markup", () => {
+    expect(messages(doc("<script>// <style>/<script>) is parsed\nconst note = '.doc-footer { }';</script>"))).toEqual([]);
+    expect(messages(doc("<style>.doc .doc-footer { } p > a { }</style>"))).toEqual([]);
+    // the footer sentence alone is not evidence — not in prose, not in a comment
+    expect(messages(doc('<div class="doc"></div><p>Markdown remains the source of truth — this artifact is a projection for review.</p>')).join("\n")).toMatch(/doc-footer missing/);
+    expect(messages(doc("<!-- Markdown remains the source of truth — this artifact is a projection for review. --><div class=\"doc\"></div>")).join("\n")).toMatch(/doc-footer missing/);
+    // a marker comment of another shape is not one of the four
+    expect(messages(doc("<!-- GENRE:DOCUMENT KIT (old) --><div class=\"doc\"></div>")).join("\n")).toMatch(/GENRE: marker inside content/);
+    expect(messages(doc("<!-- /GENRE:DOCUMENT KIT -->")).join("\n")).toMatch(/unpaired <!-- \/GENRE:DOCUMENT KIT -->/);
+    expect(messages(doc("<p>GENRE·DOCUMENT KIT is the display variant</p>"))).toEqual([]);
+    expect(messages(doc('<div class="doc document"></div><div class="doc-footer x"></div>'))).toEqual([]);
+    // nesting follows the HTML parser: omitted end tags are implied, a figcaption outside its figure is not its caption
+    expect(messages(doc('<figure class="doc-figure"><figcaption>Fig. 1 — inside</figcaption><p>a<p>b</figure><p>c &lt; d</p>'))).toEqual([
+      "&lt; escape leftover in text (double-escaped markup)",
+    ]);
+    expect(messages(doc('<figure class="doc-figure"></figure><figcaption>Fig. 1 — outside</figcaption>'))).toEqual([
+      "Fig. 1: figure.doc-figure has no figcaption",
+    ]);
+    // `/>` on an HTML element is ignored by browsers (only svg/math self-close): the caption is still inside the figure
+    expect(messages(doc('<figure class="doc-figure"/><figcaption>Fig. 1 — inside</figcaption></figure><svg><path d="M0 0"/><rect width="1"/></svg>'))).toEqual([]);
+    // GENRE: pairs are sequential — an opening is closed by its own closing before any other marker
+    expect(messages(doc(START + END + KIT_START + KIT_END))).toEqual([]);
+    const interleaved = messages(doc(START + KIT_START + KIT_END + END)).join("\n");
+    expect(interleaved).toMatch(/unpaired <!-- GENRE:DOCUMENT KIT -->: <!-- GENRE:DASHBOARD STARTER --> is still open/);
+    expect(interleaved).toMatch(/unpaired <!-- \/GENRE:DOCUMENT KIT -->: no <!-- GENRE:DOCUMENT KIT --> is open/);
+    expect(messages(doc(KIT_START + KIT_END + KIT_START + KIT_END)).join("\n")).toMatch(/a second pair/);
+  });
+
+  it("is inert on import: no output, no file; invocation errors go to stderr, rule failures to stdout", () => {
+    const imported = spawnSync("node", ["--input-type=module", "-e", "await import('./scripts/forge.mjs')"], { cwd: ROOT, encoding: "utf8" });
+    expect(imported.status, imported.stderr).toBe(0);
+    expect(imported.stdout).toBe("");
+    expect(imported.stderr).toBe("");
+    // no process spawning, no network code in the module
+    expect(spawnSync("grep", ["-nE", "child_process|spawn|\\bfetch\\(", "scripts/forge.mjs"], { cwd: ROOT }).status).toBe(1);
+
+    const unreadable = run(["check", join(tmp(), "nope.html")]);
+    expect(unreadable.status).toBe(1);
+    expect(unreadable.stderr).toContain("cannot read ");
+    expect(unreadable.stdout).toBe("");
+    expect(run(["check"]).stderr).toContain("usage:");
+    expect(run(["check", "x.html", "--bogus"]).stderr).toContain("usage:");
+    const bad = join(tmp(), "bad.html");
+    writeFileSync(bad, "<html></html>");
+    const failing = run(["check", bad]);
+    expect(failing.status).toBe(1);
+    expect(failing.stderr).toBe("");
+    expect(failing.stdout).toContain("contract:artifact-forger");
+  });
+});
