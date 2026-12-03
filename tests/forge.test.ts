@@ -167,8 +167,8 @@ describe("forge build", () => {
     ]);
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(out).equals(readFileSync(resolve(ROOT, "examples/dataset-explorer-spend.html")))).toBe(true);
-    expect(result.stdout).toContain("wrote " + out + " (105349 bytes)");
-    expect(result.stdout).toContain("contract:artifact-forger v5");
+    expect(result.stdout).toContain("wrote " + out + " (92480 bytes)");
+    expect(result.stdout).toContain("contract:artifact-forger v6");
     expect(result.stdout).toContain("chart.js@4.4.7 stripped · mermaid@11.4.1 stripped · lucide@0.460.0 kept");
     expect(result.stdout).toContain("bootstrapped");
   });
@@ -574,7 +574,7 @@ describe("forge check", () => {
   it("passes on every example, reporting its contract version; the gallery fails on identity only", () => {
     const result = run(["check", ...examples]);
     expect(result.stderr).toBe("");
-    expect(result.stdout.split("\n").filter(Boolean)).toEqual(examples.map((file) => file + ": ok (contract v5)"));
+    expect(result.stdout.split("\n").filter(Boolean)).toEqual(examples.map((file) => file + ": ok (contract v6)"));
     expect(result.status).toBe(0);
     const gallery = run(["check", "examples/index.html"]);
     expect(gallery.status).toBe(1);
@@ -630,8 +630,8 @@ describe("forge check", () => {
     expect(mixed.map((entry: { file: string }) => entry.file)).toEqual([bad, good]);
     expect(mixed.map((entry: { passed: boolean }) => entry.passed)).toEqual([false, true]);
     expect(mixed[1].failures).toEqual([]);
-    expect(mixed[1].contract).toBe("v5");
-    expect(run(["check", bad, good]).stdout).toContain(good + ": ok (contract v5)");
+    expect(mixed[1].contract).toBe("v6");
+    expect(run(["check", bad, good]).stdout).toContain(good + ": ok (contract v6)");
   });
 
   it("gives an artifact with omitted end tags the same verdict as its well-formed twin", () => {
