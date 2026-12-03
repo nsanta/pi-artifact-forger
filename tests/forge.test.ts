@@ -629,6 +629,77 @@ describe("forge check", () => {
     expect(messages(doc("<script>export default 1</script>"))[0]).toContain("export");
   });
 
+  /** An inline `<script>` holding `js`, for the comment cases: JS line k is file line 8 + k. */
+  const script = (js: string) => doc("<script>\n" + js + "\n</script>");
+  const EXPORT = "export statement at the start of a line is ESM — not allowed in inline JS";
+  const IMPORT = "import statement at the start of a line is ESM — not allowed in inline JS";
+  const FETCH = "fetch( is not allowed in inline JS — artifacts work over file:// and never call the network";
+  const DYNAMIC = "import( (dynamic import) is not allowed in inline JS — no ESM in artifacts";
+
+  // a doc comment of the shared script (ganttConfig) has prose lines with no leading `*`: one that began
+  // with `export` failed every example at once
+  it("ignores comments: a prose line that begins with export or import inside a block comment", () => {
+    expect(messages(script("/* Mermaid scopes it under the SVG id, so every copy (live, print clone, the\nexport) carries the colours and nothing is restyled after render(). */\nconst ganttConfig = 1;"))).toEqual([]);
+    expect(messages(script("/* Mermaid scopes it under the SVG id, so every copy (live, print clone, the\nimport) is only a word in this prose\n*/\nconst ganttConfig = 1;"))).toEqual([]);
+  });
+
+  it("ignores comments holding the network call or a dynamic import — a // line and a /* */ block", () => {
+    expect(messages(script("const a = 1;\n// fetch('x') is only prose\nconst b = 2;"))).toEqual([]);
+    expect(messages(script("const a = 1;\n// import('./x.js') is only prose\nconst b = 2;"))).toEqual([]);
+    expect(messages(script("/* fetch('x') and import('./x.js') are only prose */\nconst a = 1;"))).toEqual([]);
+  });
+
+  it("ignores comments after a regex literal: /['\"]/ and return /…/ are regexes, not divisions", () => {
+    expect(messages(script("const re = /['\"]/; // fetch('x') is only prose"))).toEqual([]);
+    expect(messages(script("function f(){ return /['\"]/; } // fetch('x') is only prose"))).toEqual([]);
+    expect(messages(script("const re = /['\"]/; /* a block\nexport) inside the block\n*/"))).toEqual([]);
+  });
+
+  it("ignores comments after a division: the / after an identifier, ), a number or ++ divides", () => {
+    for (const js of [
+      "const n = items.length / 2; // fetch('x') is only prose",
+      "const n = (a + b) / 2; // fetch('x') is only prose",
+      "const half = total\n  / 2; // fetch('x') is only prose",
+      "const n = count++ / 2; // fetch('x') is only prose",
+    ]) {
+      expect(messages(script(js)), js).toEqual([]);
+    }
+  });
+
+  it("ignores comments inside a ${ … } interior; the } that closes it returns to the template", () => {
+    expect(messages(script("const t = `a ${x /* export) inside */} b ${y // import('./x.js') is only prose\n} c`;"))).toEqual([]);
+  });
+
+  it("ignores comments after a string left open on its line: the line break ends the string, as in JS", () => {
+    expect(messages(script("const s = 'oops ;\n/* a block\nexport) inside\n*/"))).toEqual([]);
+  });
+
+  it("still reports the real statement after a comment, on its own line and only there", () => {
+    expect(check(script("/* prose\nexport) inside\n*/\nexport const x = 1;")).failures).toEqual([{ line: 12, message: EXPORT }]);
+    expect(check(script("/* prose\nexport) inside\n*/\nimport x from './x.js';")).failures).toEqual([{ line: 12, message: IMPORT }]);
+    expect(check(script("/* prose\nexport) inside\n*/\nconst f = fetch('/x');")).failures).toEqual([{ line: 12, message: FETCH }]);
+    expect(check(script("// prose\nconst m = import('./x.js');")).failures).toEqual([{ line: 10, message: DYNAMIC }]);
+    // a comment ends where its delimiter ends: the code that shares its line is still code
+    expect(check(script("/*x*/fetch('/x')")).failures).toEqual([{ line: 9, message: FETCH }]);
+  });
+
+  it("a comment marker inside a string is not a comment: the statement after it keeps its failure", () => {
+    expect(check(script("const u = 'http://cdn.example/x.js';\nexport const x = 1;")).failures).toEqual([{ line: 10, message: EXPORT }]);
+    expect(check(script('const s = "/* not a comment";\nexport const x = 1;')).failures).toEqual([{ line: 10, message: EXPORT }]);
+    expect(check(script("const s = '/* not a comment';\nconst f = fetch('/x');")).failures).toEqual([{ line: 10, message: FETCH }]);
+  });
+
+  it("a comment marker inside a template literal or a regex literal is not a comment", () => {
+    // the shared script's Mermaid source: a /* inside a template literal
+    expect(check(script("const t = `Save ./artifacts/*.html and http://x`;\nexport const x = 1;")).failures).toEqual([{ line: 10, message: EXPORT }]);
+    expect(check(script("const t = `outer ${`inner /* not a comment`} tail`;\nexport const x = 1;")).failures).toEqual([{ line: 10, message: EXPORT }]);
+    expect(check(script("const isUrl = (u) => /^https?:\\/\\//.test(u);\nexport const x = 1;")).failures).toEqual([{ line: 10, message: EXPORT }]);
+  });
+
+  it("a string's contents are not blanked: the call inside one is still reported, on its line", () => {
+    expect(check(script('const s = "fetch(\'x\')";')).failures).toEqual([{ line: 9, message: FETCH }]);
+  });
+
   it("reads structure, not substrings: script bodies, CSS selectors and comments are not markup", () => {
     expect(messages(doc("<script>// <style>/<script>) is parsed\nconst note = '.doc-footer { }';</script>"))).toEqual([]);
     expect(messages(doc("<style>.doc .doc-footer { } p > a { }</style>"))).toEqual([]);

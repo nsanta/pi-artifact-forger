@@ -705,6 +705,111 @@ const ESM_MESSAGE = {
   module: '<script type="module">: ESM import/export is not allowed in artifacts',
 };
 
+// A `/` in code that opens neither comment is a regex literal, not a division, when nothing
+// significant precedes it, when the last significant character before it is one of
+// REGEX_PRECEDERS, or when that character ends one of REGEX_KEYWORDS (`return /re/`). A `)`,
+// `]`, a closing quote, a backtick and an identifier are not in the set: `(a + b) / 2` and
+// `count++ / 2` are divisions, and a division read as a regex would blank the rest of its line.
+const REGEX_PRECEDERS = "([{},;:=!&|?>";
+const REGEX_KEYWORDS = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
+
+/** Whether the `/` that follows `code` (the body read so far, comments blanked) opens a regex literal. */
+const regexLiteral = (code) => {
+  let j = code.length - 1;
+  // whitespace, a blanked comment and a line break do not count, as JS reads them
+  while (j >= 0 && /\s/.test(code[j])) j--;
+  if (j < 0 || REGEX_PRECEDERS.includes(code[j])) return true;
+  if (!/[\w$]/.test(code[j])) return false;
+  let k = j;
+  while (k >= 0 && /[\w$]/.test(code[k])) k--;
+  return REGEX_KEYWORDS.has(code.slice(k + 1, j + 1));
+};
+
+/**
+ * Replaces the JS comments of an inline script body with spaces, in place: the
+ * result has the body's length and a newline wherever the body has one, so
+ * every rule still reports the line the code sits on. One left-to-right pass
+ * reads `'…'`, `"…"` and template literals (a `${ … }` interior as code, back
+ * in the template at its `}`) and regex literals as what they are, so a `//`
+ * in a URL or a `/*` in a Mermaid source is never taken for a comment. Only
+ * comments are blanked: string contents stay, so a call inside one is still
+ * reported.
+ */
+function blankComments(body) {
+  // the template literals still open, innermost last, as the brace depth of each `${ … }`
+  // interior: 0 while a template's own text is read, 1 or more inside the interior
+  const templates = [];
+  const blanked = (text) => text.replace(/[^\n]/g, " ");
+  let out = "";
+  let i = 0;
+  while (i < body.length) {
+    const ch = body[i];
+    if (templates.length && !templates[templates.length - 1]) {
+      // a template's own text stays as is: a backslash escapes the next character
+      if (ch === "\\") {
+        out += body.slice(i, i + 2);
+        i += 2;
+      } else if (ch === "`") {
+        templates.pop();
+        out += ch;
+        i++;
+      } else if (ch === "$" && body[i + 1] === "{") {
+        templates.push(1);
+        out += "${";
+        i += 2;
+      } else {
+        out += ch;
+        i++;
+      }
+    } else if (ch === "/" && body[i + 1] === "/") {
+      const end = body.indexOf("\n", i); // to the end of its line; the newline stays
+      const stop = end < 0 ? body.length : end;
+      out += blanked(body.slice(i, stop));
+      i = stop;
+    } else if (ch === "/" && body[i + 1] === "*") {
+      const end = body.indexOf("*/", i + 2); // never closed: to the end of the body
+      const stop = end < 0 ? body.length : end + 2;
+      out += blanked(body.slice(i, stop));
+      i = stop;
+    } else if (ch === "/" && regexLiteral(out)) {
+      // to the next unescaped `/` outside a […] class, or to the end of its line; its flags go with it
+      let j = i + 1;
+      let inClass = false;
+      while (j < body.length) {
+        const c = body[j];
+        if (c === "\n") break;
+        j++;
+        if (c === "\\") j++;
+        else if (c === "[") inClass = true;
+        else if (c === "]") inClass = false;
+        else if (c === "/" && !inClass) break;
+      }
+      while (j < body.length && /[a-z]/i.test(body[j])) j++;
+      out += body.slice(i, j);
+      i = j;
+    } else if (ch === "'" || ch === '"') {
+      // to the closing quote: a backslash escapes the next character and a line break ends the string, as in JS
+      let j = i + 1;
+      while (j < body.length && body[j] !== ch && body[j] !== "\n") j += body[j] === "\\" ? 2 : 1;
+      if (j < body.length && body[j] === ch) j++;
+      out += body.slice(i, j);
+      i = j;
+    } else {
+      if (ch === "`") {
+        templates.push(0);
+      } else if (templates.length) {
+        // inside a `${ … }` interior the braces pair up, and the one that closes it returns to the template
+        const depth = templates.length - 1;
+        if (ch === "{") templates[depth]++;
+        else if (ch === "}" && !--templates[depth]) templates.pop();
+      }
+      out += ch;
+      i++;
+    }
+  }
+  return out;
+}
+
 /**
  * Evaluates every structural rule against one artifact and returns
  * { contract, failures }: the contract version ("vN", null when the marker is
@@ -808,7 +913,9 @@ export function check(html) {
       fail(script.line, ESM_MESSAGE.module);
       continue;
     }
-    const body = script.body ?? "";
+    // the comments are blanked first (same length, same lines), so prose that begins with import or export is
+    // not a statement and a call inside a comment is not a call; strings are kept as they are
+    const body = blankComments(script.body ?? "");
     for (const [re, message] of [
       [/\bfetch\(/g, ESM_MESSAGE.fetch],
       [/\bimport\(/g, ESM_MESSAGE.dynamicImport],
