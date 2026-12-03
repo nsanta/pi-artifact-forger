@@ -276,12 +276,13 @@ function splitSource(source) {
   };
   if (tags.map((tag) => tag[0].trim()).join(" ") !== "<style> </style> <script> </script>") fail();
   const [styleOpen, styleClose, scriptOpen, scriptClose] = tags.map((tag) => ({ start: tag.index, end: tag.index + tag[0].length }));
-  // a tag line ends with a newline (the closing script tag may end the file); the elements are adjacent
+  // the opening lines and the style element's closing line each end with a newline; the elements are adjacent
   const lineEnd = (tag) => (source[tag.end] === "\n" ? tag.end + 1 : -1);
   const styleStart = lineEnd(styleOpen);
   const scriptStart = lineEnd(styleClose);
   const scriptBodyStart = lineEnd(scriptOpen);
   if (styleStart < 0 || scriptStart !== scriptOpen.start || scriptBodyStart < 0) fail();
+  // nothing follows the closing script tag but an optional final newline (the build writes the tag with its own)
   const tail = source.slice(scriptClose.end);
   if (tail !== "" && tail !== "\n") fail();
   return {
@@ -292,7 +293,6 @@ function splitSource(source) {
     scriptClose: scriptClose,
     style: source.slice(styleStart, styleClose.start),
     script: source.slice(scriptBodyStart, scriptClose.start),
-    tail,
   };
 }
 
@@ -310,9 +310,10 @@ export function buildTemplate(template, source) {
   const script = stripJs(kit.script);
   checkStyle(style);
   checkScript(script);
+  // every tag line is written with its newline, so each closing tag keeps its own line whatever the source's last line
   const line = (tag) => source.slice(tag.start, tag.end) + "\n";
   const text =
-    prefix + kit.head + line(kit.styleOpen) + style + line(kit.styleClose) + line(kit.scriptOpen) + script + source.slice(kit.scriptClose.start, kit.scriptClose.end) + kit.tail + suffix;
+    prefix + kit.head + line(kit.styleOpen) + style + line(kit.styleClose) + line(kit.scriptOpen) + script + line(kit.scriptClose) + suffix;
   const bytes = (s) => Buffer.byteLength(s, "utf8");
   return {
     text,

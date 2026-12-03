@@ -268,6 +268,16 @@ describe("build the template from the kit source", () => {
     expect(buildTemplate(out, SOURCE).text).toBe(out);
   });
 
+  it("a source that ends on its closing script tag without a final newline renders the same template: the end marker keeps its own line, and the output is a fixed point", () => {
+    const noNewline = SOURCE.replace(/\n$/, "");
+    const out = buildTemplate(TEMPLATE, noNewline).text;
+    expect(out).toBe(TEMPLATE);
+    expect(out).toContain("\n  </script>\n  " + KIT_END + "\n");
+    // re-rendering the output neither appends another closing tag nor glues the end marker to it
+    expect(buildTemplate(out, noNewline).text).toBe(out);
+    expect(out.split("</script>").length - 1).toBe(TEMPLATE.split("</script>").length - 1);
+  });
+
   it("reports each malformed template before anything is rendered", () => {
     const cases: [string, string, RegExp][] = [
       ["start marker missing", TEMPLATE.replace(KIT_START, "<!-- gone -->"), /kit start marker not found exactly once/],
@@ -338,7 +348,7 @@ describe("build-template CLI", () => {
     expect(readFileSync(TEMPLATE_PATH).equals(before)).toBe(true);
   });
 
-  it("on a copy: a kit source that breaks the build exits 1 with a plain message and leaves the template copy untouched; a sound one is up to date", () => {
+  it("on a copy: a kit source that breaks the build exits 1 with a plain message and leaves the template copy untouched; a sound one is up to date, an edited one is written", () => {
     const dir = tmp();
     mkdirSync(join(dir, "scripts"));
     mkdirSync(join(dir, "resources", "artifact-forger"), { recursive: true });
@@ -355,6 +365,18 @@ describe("build-template CLI", () => {
     expect(sound.status, sound.stderr).toBe(0);
     expect(sound.stdout).toContain("up to date");
     expect(readFileSync(template).equals(before)).toBe(true);
+
+    // an edited source is written: the copy becomes the build's output, and the next run is up to date
+    const edited = SOURCE.replace("var usedIds = {};", "var usedIds = {}; var edited = true;");
+    writeFileSync(source, edited);
+    const wrote = run(["node", join(dir, "scripts/build-template.mjs")]);
+    expect(wrote.status, wrote.stderr).toBe(0);
+    expect(wrote.stdout).toContain("wrote " + template);
+    expect(wrote.stdout).not.toContain("up to date");
+    expect(readFileSync(template, "utf8")).toBe(buildTemplate(before.toString("utf8"), edited).text);
+    expect(run(["node", join(dir, "scripts/build-template.mjs")]).stdout).toContain("up to date");
+    // the failure cases below compare against the untouched copy
+    writeFileSync(template, before);
 
     const cases: [string, string, RegExp][] = [
       ["a script that does not parse", SOURCE.replace("document.querySelector('.doc');", "document.querySelector('.doc';"), /kit script does not parse: /],
