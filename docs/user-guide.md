@@ -1,7 +1,7 @@
 # User guide
 
 Everything you can ask for and everything you get. This guide covers the
-package as of 0.4.0 (contract `artifact-forger v5`).
+package as of 0.4.0 (contract `artifact-forger v6`).
 
 ---
 
@@ -73,9 +73,11 @@ is a projection for review."*
 The first artifact in a project copies the canonical template to
 `artifacts/_template.html`. That file is the versioned design contract — it is
 never edited by the agent, and it carries a version marker
-(`contract:artifact-forger v5` — v4 added PRINT-MODE v4: sheets, running
+(`contract:artifact-forger v6` — v4 added PRINT-MODE v4: sheets, running
 header/footer, covers, identity, and the PDF export; v5 palette-colours gantt
-bars and pins a gantt's width to its stage).
+bars and pins a gantt's width to its stage; v6 builds the Document Kit from its
+readable source with comments and indentation stripped — same behaviour,
+smaller artifacts).
 
 - If your project's copy predates the marker (stale), document-genre artifacts
   still work: the build (`forge build`) embeds the current kit into the
@@ -329,6 +331,7 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 |---|---|
 | Run the test suite | `npm test` |
 | (Re)install the agent + canonical template | `npm run install:agent` |
+| Rebuild the template's Document Kit after editing its source (`resources/artifact-forger/_document-kit.html`) | `npm run build:template` — then regenerate `examples/` |
 | Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
 | Check artifact structure (envelope, balance, markers, identity, footer, figures, escapes, CDN pins, inline JS) | `node scripts/forge.mjs check artifacts/*.html [--json]` |
 | Print the component cheat sheet (`COMPONENTS.md`: selector / purpose / required children) | `node scripts/forge.mjs components` |

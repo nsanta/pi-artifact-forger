@@ -22,8 +22,9 @@ There is no dev server. Artifacts are static HTML opened over `file://`;
 
 ```sh
 npm test                              # vitest run — the whole suite
-npm run make-examples                 # regenerate examples/ after a template change (-- --with-geo for the map); built on scripts/forge.mjs
 npm run install:agent                 # refresh ~/.pi/agent copies after editing agents/ or resources/
+npm run build:template                # rebuild the kit block of _template.html from resources/artifact-forger/_document-kit.html (after editing the kit)
+npm run make-examples                 # regenerate examples/ after a template change (-- --with-geo for the map); built on scripts/forge.mjs
 node scripts/forge.mjs check $(ls examples/*.html | grep -v index.html)   # structural validation (skip examples/index.html: empty identity by design)
 ```
 
@@ -34,6 +35,11 @@ node scripts/forge.mjs check $(ls examples/*.html | grep -v index.html)   # stru
 - The template is a versioned contract (`<!-- contract:artifact-forger vN -->`).
   Behavior changes bump the marker and add a CHANGELOG entry under
   `[Unreleased]`; stay backward-tolerant (older artifacts embed older copies).
+- The template's Document Kit block (between its `<!-- GENRE:DOCUMENT KIT -->`
+  markers) is generated: edit the readable source
+  `resources/artifact-forger/_document-kit.html`, never the block. Then
+  `npm run build:template` (strips comments and indentation, literals kept),
+  then regenerate examples.
 - Pinned UMD CDN builds only, never `@latest`; no `fetch()`, ESM or relative
   imports in artifacts.
 - `examples/` and `examples/pdf/` are generated: never hand-edit.
