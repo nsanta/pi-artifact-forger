@@ -175,6 +175,18 @@ describe("genre routing contract", () => {
     expect(skillBody).toContain("doc-cover");
   });
 
+  it("delegates with the parent's model at a :medium thinking level, and names the persistent override", () => {
+    // the delegation section only: from its heading to the next `## ` heading
+    const start = skillBody.indexOf("## Prefer delegation (when available)");
+    expect(start, "delegation section in SKILL.md").toBeGreaterThan(-1);
+    const end = skillBody.indexOf("\n## ", start + 1);
+    const delegation = skillBody.slice(start, end === -1 ? skillBody.length : end);
+    expect(delegation).toContain("<provider>/<model>:medium");
+    expect(delegation).toContain("your current model");
+    expect(delegation).toContain("subagents.agentOverrides.artifact-forger.model");
+    expect(delegation).toContain(".pi/settings.json");
+  });
+
   it("skill mirrors genres compactly and defers to the agent file", () => {
     for (const marker of ["dashboard", "tech-spec", "product-spec", "manual"]) {
       expect(skillBody).toContain(marker);

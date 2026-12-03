@@ -18,7 +18,7 @@ When asked for a dashboard, report, diagram, visual explainer, or interactive to
 
 ## Prefer delegation (when available)
 
-If the `subagent` tool is available and an `artifact-forger` agent is installed (user-global: `~/.pi/agent/agents/artifact-forger.md`), **delegate generation to it** with the task and the working directory as cwd — the design system is bulky and stays out of the main session's context. Small tweaks to an existing artifact (add a chart, switch a value, change wording) are edited in place; no delegation needed.
+If the `subagent` tool is available and an `artifact-forger` agent is installed (user-global: `~/.pi/agent/agents/artifact-forger.md`), **delegate generation to it** with the task and the working directory as cwd — the design system is bulky and stays out of the main session's context. Pass the `subagent` tool's `model` argument as your current model with a `:medium` thinking-level suffix (`<provider>/<model>:medium`) instead of letting the subagent inherit your thinking level — thinking is counted as output and dominates the subagent's output cost. If the call is refused because of the suffix, delegate again without the suffix; never fall back to inline generation for that reason. The persistent alternative is `subagents.agentOverrides.artifact-forger.model` in `.pi/settings.json`, set to `<provider>/<model>:medium`. Small tweaks to an existing artifact (add a chart, switch a value, change wording) are edited in place; no delegation needed.
 
 ## Inline generation rules (fallback)
 
