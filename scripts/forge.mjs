@@ -4,12 +4,15 @@
 //
 //   node scripts/forge.mjs build --project <dir> --spec spec.json --body body.html [--authoring a.js] [--out <path>]
 //   node scripts/forge.mjs check <artifact.html>... [--json]
+//   node scripts/forge.mjs components
 //
 // `build` assembles one artifact on the project's artifacts/_template.html
 // (bootstrapped from the canonical template when missing, never modified) by
 // replacing its content regions with the spec's values; the shared regions are
 // copied byte for byte. `check` validates an artifact's structure the way a
-// browser parses it. Node built-ins only, no network.
+// browser parses it. `components` prints the component cheat sheet
+// (resources/artifact-forger/COMPONENTS.md) byte for byte. Node built-ins
+// only, no network.
 //
 // The assembler pieces are shared with scripts/make-examples.mjs, which
 // imports them; importing this module does no I/O, and the commands run only
@@ -63,6 +66,10 @@ export function setHeader(out, { title, badge, subtitle }) {
     .replace(HEADER_SUBTITLE, () => subtitle);
 }
 
+// A diagram id becomes a key of the MERMAID_DIAGRAMS object literal, so it must be a
+// JS identifier; setDiagrams quotes any other id (direct callers) so the literal still parses
+const JS_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 export function setDiagrams(out, diagrams) {
   const dedent = (src) => {
     const lines = src.replace(/^\n+/, "").replace(/\s+$/, "").split("\n");
@@ -71,7 +78,7 @@ export function setDiagrams(out, diagrams) {
   };
   const re = /const MERMAID_DIAGRAMS = \{[\s\S]*?\n    \};/;
   const entries = Object.entries(diagrams)
-    .map(([id, src]) => "      " + id + ": `\n" + dedent(src) + "\n      `")
+    .map(([id, src]) => "      " + (JS_IDENTIFIER.test(id) ? id : JSON.stringify(id)) + ": `\n" + dedent(src) + "\n      `")
     .join(",\n");
   if (!re.test(out)) throw new Error("MERMAID_DIAGRAMS block not found");
   return out.replace(re, () => "const MERMAID_DIAGRAMS = {\n" + entries + "\n    };");
@@ -168,6 +175,7 @@ export function setIdentity(out, id, { label, cover, warn } = {}) {
 /* ------------------------------------------------------------------ */
 
 const CANONICAL_TEMPLATE = resolve(dirname(fileURLToPath(import.meta.url)), "..", "resources/artifact-forger/_template.html");
+const COMPONENTS_SHEET = resolve(dirname(fileURLToPath(import.meta.url)), "..", "resources/artifact-forger/COMPONENTS.md");
 const GENRES = ["dashboard", "report", "tech-spec", "product-spec", "manual", "decision", "roadmap", "simulation"];
 const HTML_PRESETS = {
   page: ["letter", "a3", "a4-landscape", "a3-landscape"],
@@ -219,6 +227,8 @@ function validateSpec(spec) {
   const diagrams = spec.diagrams ?? {};
   if (typeof diagrams !== "object" || Array.isArray(diagrams)) throw new Error("spec.diagrams: must be an object of {id: mermaid source}");
   for (const [key, value] of Object.entries(diagrams)) {
+    // an unquoted key such as `review-process:` is a syntax error that kills the whole shared script, and check does not parse JS
+    if (!JS_IDENTIFIER.test(key)) throw new Error("spec.diagrams." + key + ": the id must be a JS identifier (letters, digits, _, starting with a letter or _), it becomes a key of MERMAID_DIAGRAMS — e.g. reviewProcess");
     if (typeof value !== "string" || !value.trim()) throw new Error("spec.diagrams." + key + ": a non-empty mermaid source");
   }
   if (spec.extraScripts !== undefined && (!Array.isArray(spec.extraScripts) || spec.extraScripts.some((t) => typeof t !== "string"))) {
@@ -323,6 +333,7 @@ function withCanonicalKit(base, canonical) {
 const USAGE = [
   "usage: node scripts/forge.mjs build --project <dir> --spec spec.json --body body.html [--authoring a.js] [--out <path>]",
   "       node scripts/forge.mjs check <artifact.html>... [--json]",
+  "       node scripts/forge.mjs components",
 ].join("\n");
 
 const usageError = (reason) => Object.assign(new Error(reason), { usage: true });
@@ -871,6 +882,10 @@ function main(argv) {
     console.log(build(parseFlags(args, ["project", "spec", "body", "authoring", "out"])).lines.join("\n"));
   } else if (command === "check") {
     runCheck(args);
+  } else if (command === "components") {
+    if (args.length) throw usageError("components takes no arguments");
+    // written as read (no trailing newline added): stdout is the file, byte for byte
+    process.stdout.write(readText(COMPONENTS_SHEET));
   } else {
     throw usageError(command ? "unknown command " + command : "missing command");
   }

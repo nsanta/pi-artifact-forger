@@ -33,9 +33,43 @@ describe("artifact-forger agent definition", () => {
     expect(tools).not.toContain("glob");
   });
 
-  it("references the installed canonical template path, not the legacy one", () => {
-    expect(body).toContain("~/.pi/agent/artifact-forger/_template.html");
+  // §1 "Design contract": the text between the `## 1.` and `## 2.` headings
+  const section1 = () => body.slice(body.indexOf("## 1."), body.indexOf("## 2."));
+
+  it("names both template copies in §1's no-read rule: the installed canonical path closes the `cat ~/.pi/agent/…` loophole, and the legacy path stays absent", () => {
+    const s1 = section1();
+    // no range and no pattern either: the ≤ 50-line lookup ceiling let one smoke run make 13 bounded lookups on the canonical copy
+    expect(s1).toContain("**Never `read` or `grep` either copy of the template**");
+    expect(s1).toContain("no range, no pattern");
+    expect(s1).not.toContain("50 lines");
+    expect(s1).toContain("artifacts/_template.html");
+    expect(s1).toContain("~/.pi/agent/artifact-forger/_template.html");
+    // the reason sits in the same rule: forge copies the shared regions byte for byte, a wholesale read costs ~25K tokens
+    expect(s1).toContain("byte for byte");
+    expect(s1).toContain("tokens");
+    // a name the sheet lacks is reported to the delegator, never looked up
+    expect(s1).toContain("A name the cheat sheet lacks is reported, not looked up");
+    // the replacement: the cheat sheet the command prints
+    expect(s1).toContain("forge.mjs components");
+    expect(s1).toContain("COMPONENTS.md");
+    expect(body).toContain("any name the cheat sheet lacked");
     expect(body).not.toContain("artifact-forge/_template.html");
+  });
+
+  it("writes down what an override needs, so no lookup is left to make: the palette and mode names, and a diagram id is a JS identifier", () => {
+    // the agent cannot grep THEMES for the names any more (§1), and a diagram id becomes a key of MERMAID_DIAGRAMS:
+    // an unquoted `review-process` was a SyntaxError that killed the shared script while `forge check` printed ok
+    for (const name of ["`dusk`, `editorial`, `nordic`, `okabe`, `botanical`", "modes `light`, `dark`"]) expect(body).toContain(name);
+    expect(body).toContain("A diagram id is a JS identifier");
+    expect(body).toContain("`forge build` rejects any other id by name");
+  });
+
+  it("§1 no longer instructs reading the template — the old-mechanism sentences are gone (negative pin)", () => {
+    expect(section1()).not.toContain("Read the target project's");
+    expect(section1()).not.toContain("write it verbatim");
+    // replaced, not deleted: the keep-by-region and inline-append pins moved to the forge-command and relay tests below
+    expect(body).not.toContain("inline-append");
+    expect(body).not.toContain("entire shared script block");
   });
 
   it("protects project design contracts and defaults to dusk/light", () => {
@@ -58,9 +92,13 @@ describe("genre routing contract", () => {
     expect(agentBody).toContain("prose spine with any data");
   });
 
-  it("defines the stale-template fallback without editing protected templates", () => {
+  it("relays the build report's bootstrap and staleness lines instead of inspecting or patching the template itself", () => {
     expect(agentBody).toMatch(/contract:artifact-forger v\d+/);
-    expect(agentBody).toContain("inline-append");
+    // forge bootstraps and compares markers; the agent is the report's only reader, so each line must be passed on as written
+    expect(agentBody).toContain("bootstrapped");
+    expect(agentBody).toContain("stale template vN (canonical vM)");
+    expect(agentBody).toContain("prints with the old print mode");
+    expect(agentBody).toContain("warning:");
     expect(agentBody).toContain("NEVER overwrite");
   });
 
@@ -69,14 +107,17 @@ describe("genre routing contract", () => {
     expect(agentBody).toContain("no persistence");
   });
 
-  it("routes decision/roadmap with precedence and shared-region keep-list", () => {
+  it("routes decision/roadmap with precedence, and pins the three forge commands through the package token", () => {
     expect(agentBody).toContain("decision");
     expect(agentBody).toContain("roadmap");
     expect(agentBody).toContain("as the deliverable");
     expect(agentBody).toContain("rollout *section*");
     expect(agentBody.toLowerCase()).toContain("release notes");
     expect(agentBody).toContain("migration guide");
-    expect(agentBody).toContain("entire shared script block");
+    // the hand assembly ("entire shared script block") is forge's job now: build assembles, components prints the sheet, check validates — all via the installer-resolved token
+    for (const command of ["build", "components", "check"]) {
+      expect(agentBody, command).toContain("__PACKAGE_DIR__/scripts/forge.mjs " + command);
+    }
     expect(agentBody).toContain("one `<del>`/`<ins>` element per changed line");
     expect(agentBody).toContain("data-filterable");
     expect(agentBody).toContain("Ctrl+K");
@@ -108,7 +149,7 @@ describe("genre routing contract", () => {
 
   it("carries the PRINT-MODE v4 rules: identity, cover, presets, PDF export via the package script", () => {
     for (const marker of [
-      "contract:artifact-forger v4",
+      "contract:artifact-forger v5",
       'meta name="artifact-version"',
       'meta name="artifact-date"',
       "never invent one",

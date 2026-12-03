@@ -1,7 +1,7 @@
 # User guide
 
 Everything you can ask for and everything you get. This guide covers the
-package as of 0.4.0 (contract `artifact-forger v4`).
+package as of 0.4.0 (contract `artifact-forger v5`).
 
 ---
 
@@ -73,15 +73,16 @@ is a projection for review."*
 The first artifact in a project copies the canonical template to
 `artifacts/_template.html`. That file is the versioned design contract — it is
 never edited by the agent, and it carries a version marker
-(`contract:artifact-forger v4` — v4 added PRINT-MODE v4: sheets, running
-header/footer, covers, identity, and the PDF export).
+(`contract:artifact-forger v5` — v4 added PRINT-MODE v4: sheets, running
+header/footer, covers, identity, and the PDF export; v5 palette-colours gantt
+bars and pins a gantt's width to its stage).
 
 - If your project's copy predates the marker (stale), document-genre artifacts
-  still work: the agent embeds the current kit into the generated artifact and
-  tells you the template is stale.
+  still work: the build (`forge build`) embeds the current kit into the
+  generated artifact and reports the stale template; the agent relays that line.
 - Upgrading the project template is a **full re-bootstrap**: delete
-  `artifacts/_template.html`, generate again, and the agent re-copies the
-  canonical. Never patch it in place.
+  `artifacts/_template.html` and generate again — the next `forge build`
+  re-bootstraps it from the canonical. Never patch it in place.
 
 ### Assembling and checking artifacts from the command line
 
@@ -93,6 +94,7 @@ network. It is also the structural validator the examples are held to.
 ```sh
 node <package>/scripts/forge.mjs build --project <dir> --spec spec.json --body body.html [--authoring a.js] [--out <path>]
 node <package>/scripts/forge.mjs check artifacts/*.html [--json]
+node <package>/scripts/forge.mjs components
 ```
 
 - `--project` only locates `<dir>/artifacts/_template.html` (bootstrapped from
@@ -105,8 +107,9 @@ node <package>/scripts/forge.mjs check artifacts/*.html [--json]
   `identity` (`date` as `YYYY-MM-DD`; optional `version`, `status`, `source`),
   optional `html` presets (`page`: `letter` | `a3` | `a4-landscape` |
   `a3-landscape`; `breaks`: `h2`; `print`: `brand` | `economy`; `printMode`:
-  `as-is`), `diagrams` (`{id: mermaid source}`), `extraScripts` (pinned
-  `<script src="https://…@version…"></script>` tags), `replaceStarter`
+  `as-is`), `diagrams` (`{id: mermaid source}`; each id a JS identifier such
+  as `reviewFlow`, it becomes a key of `MERMAID_DIAGRAMS`), `extraScripts`
+  (pinned `<script src="https://…@version…"></script>` tags), `replaceStarter`
   (default `true` for every genre except `dashboard`) and `strip`
   (`{chart, mermaid}` overrides of the auto-detect: Chart.js stays when the
   content has a `<canvas>`, Mermaid when it has a `.diagram-stage` or
@@ -130,6 +133,14 @@ not change a verdict) and names every failure with its line: the
 running 1, 2, 3…, `&lt;`/`\_` escape leftovers, `@latest`, and `fetch(`,
 dynamic `import(` or `import`/`export` statements in inline JS. Exit 1 when
 any file fails; `--json` prints one document with an entry per file.
+
+`components` prints `resources/artifact-forger/COMPONENTS.md` byte for byte:
+the selector / purpose / required-children cheat sheet of the kit and shell
+vocabulary (callouts, tables, code, figures, spec headers, steps, checklists,
+prereqs, pros/cons, milestones, diffs, changelogs, covers, the interactive
+stages and the Mermaid holder), so neither you nor the agent has to read the
+contract to know what to write. It takes no arguments and is what the
+`artifact-forger` agent runs instead of reading the template.
 
 ---
 
@@ -320,9 +331,11 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 | (Re)install the agent + canonical template | `npm run install:agent` |
 | Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
 | Check artifact structure (envelope, balance, markers, identity, footer, figures, escapes, CDN pins, inline JS) | `node scripts/forge.mjs check artifacts/*.html [--json]` |
+| Print the component cheat sheet (`COMPONENTS.md`: selector / purpose / required children) | `node scripts/forge.mjs components` |
 | Regenerate the three reference PDFs in `examples/pdf/` | `PYTHON_BIN=<python with Playwright> npm run make:pdf` |
 | Export any artifact to PDF | `python3 scripts/export_pdf.py <artifact.html> [--out-dir DIR]` or `/export-pdf` in a session |
-| Upgrade a project's design contract | Delete `artifacts/_template.html`, generate an artifact, let the agent re-copy the canonical |
+| Verify an artifact renders (headless Chrome/Chromium) | `node scripts/check-render.mjs artifacts/<name>.html` (`--json`, `--viewport N`) |
+| Upgrade a project's design contract | Delete `artifacts/_template.html` and generate an artifact — the next `forge build` re-bootstraps the canonical |
 
 Where things live after `npm run install:agent`:
 
@@ -330,3 +343,27 @@ Where things live after `npm run install:agent`:
 - Canonical template: `~/.pi/agent/artifact-forger/_template.html`
 - Everything else stays in the package (skill ships with pi packages; examples
   and design docs live in the repository).
+
+### Verifying an artifact
+
+`node scripts/check-render.mjs artifacts/<name>.html` opens the artifact headless in a Chrome or Chromium that is already on the machine and prints one compact block with what a reader would see (here for `examples/roadmap-platform-2027h1.html`):
+
+```text
+render check  examples/roadmap-platform-2027h1.html
+browser       Google Chrome 158.0.8127.36 · viewport 1280×800 · 1.0 s
+console       0 errors · 0 warnings
+diagrams      1
+  gantt   rendered · viewBox 702×196 · applied 566×158 · fit 0.81 · text 10.5 px
+charts        n/a (no Chart.js)
+doc           TOC 8 entries · scrollspy ok · Ctrl+K palette ok
+identity      title "Platform Roadmap — H1 2027" · stamp "2026-11-24" · footer "Source: docs/roadmap-h1-2027.md"
+print         data-print-ready true · light clones 1/1
+OK
+```
+
+- `--json` prints the same facts as one JSON object; `--viewport N` renders at another width (default `1280`, the height is fixed at 800).
+- What is checked: console errors and warnings (only the Tailwind Play CDN production notice is filtered), every Mermaid holder — rendered or not, SVG viewBox against the applied size, the fit and the estimated text size (warnings below fit 0.6 or 9 px text, and for an SVG stuck at the browser's 300 px default) —, Chart.js canvases (instance mounted, container height), and for document genres the TOC entry count, the scrollspy and the `Ctrl+K` palette; then the print identity on `<html>` and the light clones a print job would use.
+- Exit codes: `0` ok or skipped, `1` failures (a console error or uncaught exception, an unrendered diagram, a boot that did not complete, a needed library that did not load, an unresponsive page), `2` usage.
+- The browser is detected — `$PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, then `google-chrome` / `chromium` / `chromium-browser` / `chrome` on `PATH`, then Playwright's cached Chromium; the next one is tried when one fails to start — and never installed. Without one the check skips with a notice.
+- The artifact needs network for its pinned CDNs: when they are unreachable the check skips with a notice (`render check skipped: CDN unreachable (…)`) instead of reporting every diagram as unrendered.
+- The artifact file is never modified: the browser opens it over `file://` with a fresh profile in a temp directory that is removed afterwards.
