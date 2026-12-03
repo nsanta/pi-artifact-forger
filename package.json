@@ -34,6 +34,7 @@
   "scripts": {
     "test": "vitest run",
     "install:agent": "node scripts/install-agent.mjs",
+    "build:template": "node scripts/build-template.mjs",
     "make-examples": "node scripts/make-examples.mjs",
     "make:pdf": "${PYTHON_BIN:-python3} scripts/export_pdf.py examples/report-sprint-42.html examples/tech-spec-importer-service.html examples/manual-importer-runbook.html --out-dir examples/pdf"
   },
