@@ -54,7 +54,7 @@ describe("document kit contract", () => {
   const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 
   it("marks the contract version and delimits both layout blocks exactly once", () => {
-    expect(count(template, "contract:artifact-forger v5")).toBe(1);
+    expect(count(template, "contract:artifact-forger v6")).toBe(1);
     expect(count(template, "<!-- GENRE:DASHBOARD STARTER -->")).toBe(1);
     expect(count(template, "<!-- /GENRE:DASHBOARD STARTER -->")).toBe(1);
     expect(count(template, "<!-- GENRE:DOCUMENT KIT -->")).toBe(1);
