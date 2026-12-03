@@ -28,7 +28,9 @@ interface Project {
   authoring?: string;
 }
 
-const STALE_NOTICE = "stale template v3 (canonical v5) · prints with the old print mode";
+// the canonical marker is read from the template at run time (as the examples tests do), so the stale cases hold after the next bump
+const CANONICAL_VERSION = Number(/contract:artifact-forger v(\d+)/.exec(TEMPLATE)![1]);
+const STALE_NOTICE = "stale template v3 (canonical v" + CANONICAL_VERSION + ") · prints with the old print mode";
 const BASE_SPEC = {
   genre: "report",
   title: "Tiny Report",
@@ -44,6 +46,8 @@ const TINY_BODY = `
     </article>
   </div>`;
 const KIT_BLOCK = TEMPLATE.slice(TEMPLATE.indexOf(KIT_START), TEMPLATE.indexOf(KIT_END) + KIT_END.length);
+/** The canonical template minus its kit block: the copy a kit-less project (v1, or a stripped kit) carries. */
+const NO_KIT = TEMPLATE.slice(0, TEMPLATE.indexOf(KIT_START)) + TEMPLATE.slice(TEMPLATE.indexOf(KIT_END) + KIT_END.length);
 const STARTER = TEMPLATE.slice(TEMPLATE.indexOf(START), TEMPLATE.indexOf(END) + END.length);
 const IDENTITY_PLACEHOLDER =
   '  <meta name="artifact-version" content="" />\n' +
@@ -64,6 +68,8 @@ afterEach(() => {
 const run = (args: string[], cwd = ROOT) => spawnSync("node", [FORGE, ...args], { cwd, encoding: "utf8" });
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 const messages = (html: string) => check(html).failures.map((failure: Failure) => failure.message);
+/** The build report as whole lines: a stale line matches as a line, never as the prefix of a longer one. */
+const reportLines = (stdout: string) => stdout.trim().split("\n");
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A temp directory holding spec.json, body.html and (optionally) authoring.js for one build. */
@@ -92,11 +98,16 @@ function buildIn(projectDir: string, p: Project, out = join(p.dir, "out.html")) 
   return { result, out, html: existsSync(out) ? read(out) : null };
 }
 
-/** A project directory whose template copy is `template` with its marker lowered to v3. */
-function staleProject(template: string) {
+/** `template` with its canonical marker lowered to `version`: the copy a project on an older contract carries. */
+function lowered(template: string, version: number) {
+  return template.replace("contract:artifact-forger v" + CANONICAL_VERSION, "contract:artifact-forger v" + version);
+}
+
+/** A project directory whose template copy is `template` with its marker lowered to `version`. */
+function staleProject(template: string, version: number) {
   const dir = tmp();
   mkdirSync(join(dir, "artifacts"));
-  writeFileSync(join(dir, "artifacts", "_template.html"), template.replace("contract:artifact-forger v5", "contract:artifact-forger v3"));
+  writeFileSync(join(dir, "artifacts", "_template.html"), lowered(template, version));
   return dir;
 }
 
@@ -236,58 +247,79 @@ describe("forge build", () => {
 
   it("builds a stale document on its own copy with exactly one canonical kit, and prints the notice", () => {
     const p = project(BASE_SPEC, TINY_BODY, "\n    console.log('authoring');\n  ");
-    const noKit = TEMPLATE.slice(0, TEMPLATE.indexOf(KIT_START)) + TEMPLATE.slice(TEMPLATE.indexOf(KIT_END) + KIT_END.length);
 
     // kit absent from the project copy: the canonical kit is appended before </body>
-    const staleDir = staleProject(noKit);
+    const staleDir = staleProject(NO_KIT, 3);
     const out = join(p.dir, "stale-out.html");
     const built = buildIn(staleDir, p, out);
     expect(built.result.status, built.result.stderr).toBe(0);
-    expect(built.result.stdout).toContain(STALE_NOTICE);
+    expect(reportLines(built.result.stdout)).toContain(STALE_NOTICE);
     expect(count(built.html!, KIT_START)).toBe(1);
     expect(count(built.html!, KIT_END)).toBe(1);
     expect(built.html!.slice(built.html!.indexOf(KIT_START), built.html!.indexOf(KIT_END) + KIT_END.length)).toBe(KIT_BLOCK);
     expect(built.html).toContain("<script>\nconsole.log('authoring');\n</script>\n  " + KIT_START);
     expect(built.html).toContain("contract:artifact-forger v3");
-    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(noKit.replace("contract:artifact-forger v5", "contract:artifact-forger v3"));
+    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(lowered(NO_KIT, 3));
 
     // kit kept but modified: a sentinel inside it is swapped for the canonical block
     const sentinelKit = TEMPLATE.replace(KIT_START, KIT_START + "\n  <!-- sentinel -->");
-    const second = buildIn(staleProject(sentinelKit), p, join(p.dir, "stale-out2.html"));
+    const second = buildIn(staleProject(sentinelKit, 3), p, join(p.dir, "stale-out2.html"));
     expect(second.result.status, second.result.stderr).toBe(0);
-    expect(second.result.stdout).toContain(STALE_NOTICE);
+    expect(reportLines(second.result.stdout)).toContain(STALE_NOTICE);
     expect(second.html).not.toContain("<!-- sentinel -->");
     expect(second.html!.slice(second.html!.indexOf(KIT_START), second.html!.indexOf(KIT_END) + KIT_END.length)).toBe(KIT_BLOCK);
     expect(count(second.html!, KIT_START)).toBe(1);
 
     // a dashboard on a stale base gets the notice and no kit action
     const dashboard = project({ ...BASE_SPEC, genre: "dashboard" });
-    const dash = buildIn(staleProject(noKit), dashboard, join(dashboard.dir, "dash.html"));
+    const dash = buildIn(staleProject(NO_KIT, 3), dashboard, join(dashboard.dir, "dash.html"));
     expect(dash.result.status, dash.result.stderr).toBe(0);
-    expect(dash.result.stdout).toContain(STALE_NOTICE);
+    expect(reportLines(dash.result.stdout)).toContain(STALE_NOTICE);
     expect(dash.html).not.toContain(KIT_START);
 
     // without its starter markers the stale copy lacks a content region: error, nothing written
-    const noStarter = noKit.replace(START, "").replace(END, "");
-    const failed = buildIn(staleProject(noStarter), p, join(p.dir, "never.html"));
+    const noStarter = NO_KIT.replace(START, "").replace(END, "");
+    const failed = buildIn(staleProject(noStarter, 3), p, join(p.dir, "never.html"));
     expect(failed.result.status).toBe(1);
     expect(failed.result.stderr).toContain("starter marker not found: " + START);
     expect(existsSync(failed.out)).toBe(false);
   });
 
+  it("prints the stale line bare for every marker from v4 up to the canonical one — print mode arrived with v4", () => {
+    const dashboard = project({ ...BASE_SPEC, genre: "dashboard" });
+    for (let v = 4; v < CANONICAL_VERSION; v++) {
+      const bare = "stale template v" + v + " (canonical v" + CANONICAL_VERSION + ")";
+      // a document on the kit-less copy: the canonical kit is still spliced in, once and byte-equal
+      const p = project(BASE_SPEC, TINY_BODY);
+      const built = buildIn(staleProject(NO_KIT, v), p, join(p.dir, "stale-v" + v + ".html"));
+      expect(built.result.status, built.result.stderr).toBe(0);
+      expect(reportLines(built.result.stdout)).toContain(bare);
+      expect(built.result.stdout).not.toContain("old print mode");
+      expect(count(built.html!, KIT_START)).toBe(1);
+      expect(count(built.html!, KIT_END)).toBe(1);
+      expect(built.html!.slice(built.html!.indexOf(KIT_START), built.html!.indexOf(KIT_END) + KIT_END.length)).toBe(KIT_BLOCK);
+      // a dashboard on the same copy: the same bare line, and no kit action
+      const dash = buildIn(staleProject(NO_KIT, v), dashboard, join(dashboard.dir, "dash-v" + v + ".html"));
+      expect(dash.result.status, dash.result.stderr).toBe(0);
+      expect(reportLines(dash.result.stdout)).toContain(bare);
+      expect(dash.result.stdout).not.toContain("old print mode");
+      expect(dash.html).not.toContain(KIT_START);
+    }
+  });
+
   it("warns and skips missing metadata regions on a stale base, but fails on missing content regions", () => {
     const preV4 = TEMPLATE.replace(IDENTITY_PLACEHOLDER + "\n", "").replace('<html lang="en"', "<html>");
     const p = project({ ...BASE_SPEC, html: { page: "a4-landscape" } }, TINY_BODY);
-    const staleDir = staleProject(preV4);
+    const staleDir = staleProject(preV4, 3);
     const out = join(p.dir, "warned.html");
     const stale = buildIn(staleDir, p, out);
     expect(stale.result.status, stale.result.stderr).toBe(0);
-    expect(stale.result.stdout).toContain(STALE_NOTICE);
+    expect(reportLines(stale.result.stdout)).toContain(STALE_NOTICE);
     expect(stale.result.stdout).toContain("warning: identity meta placeholders not found");
     expect(stale.result.stdout).toContain('warning: <html lang="en" not found');
     expect(stale.result.stdout.match(/warning:/g)).toHaveLength(2);
     expect(stale.html).not.toContain('name="artifact-date"');
-    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(preV4.replace("contract:artifact-forger v5", "contract:artifact-forger v3"));
+    expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(lowered(preV4, 3));
 
     // the same gaps on a current base are errors
     const currentDir = tmp();
@@ -304,7 +336,7 @@ describe("forge build", () => {
     const noDiagramDir = tmp();
     mkdirSync(join(noDiagramDir, "artifacts"));
     writeFileSync(join(noDiagramDir, "artifacts", "_template.html"), noDiagrams);
-    for (const dir of [noDiagramDir, staleProject(noDiagrams)]) {
+    for (const dir of [noDiagramDir, staleProject(noDiagrams, 3)]) {
       const missing = buildIn(dir, withDiagram, join(withDiagram.dir, "never.html"));
       expect(missing.result.status).toBe(1);
       expect(missing.result.stderr).toContain("MERMAID_DIAGRAMS block not found");
