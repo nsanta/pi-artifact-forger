@@ -184,6 +184,8 @@ const HTML_PRESETS = {
   printMode: ["as-is"],
 };
 const STRIP_KEYS = ["chart", "mermaid"];
+// PRINT-MODE arrived with contract v4: a stale copy from before it prints the old way, a later one as a document
+const PRINT_MODE_SINCE = 4;
 const LUCIDE_REASON =
   "strip.lucide is rejected: the template's applyTheme() calls lucide.createIcons() unguarded " +
   "and the sticky header uses Lucide icons, so stripping Lucide breaks boot";
@@ -423,7 +425,10 @@ export function build({ project = process.cwd(), spec: specPath, body: bodyPath,
       " · " + (/npm\/(lucide@\d[\w.]*)\//.exec(base)?.[1] ?? "lucide") + " kept",
   ];
   if (bootstrapped) lines.push("bootstrapped " + projectTemplate + " (contract:artifact-forger v" + canonicalVersion + ")");
-  if (stale) lines.push("stale template v" + version + " (canonical v" + canonicalVersion + ") · prints with the old print mode");
+  if (stale) {
+    const notice = "stale template v" + version + " (canonical v" + canonicalVersion + ")";
+    lines.push(version < PRINT_MODE_SINCE ? notice + " · prints with the old print mode" : notice);
+  }
   for (const message of warnings) lines.push("warning: " + message);
   return { out, lines };
 }
