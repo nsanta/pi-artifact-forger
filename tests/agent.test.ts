@@ -97,9 +97,13 @@ describe("genre routing contract", () => {
     // forge bootstraps and compares markers; the agent is the report's only reader, so each line must be passed on as written
     expect(agentBody).toContain("bootstrapped");
     expect(agentBody).toContain("stale template vN (canonical vM)");
-    expect(agentBody).toContain("prints with the old print mode");
     expect(agentBody).toContain("warning:");
     expect(agentBody).toContain("NEVER overwrite");
+    // print mode arrived with v4: the `· prints with the old print mode` clause and the print/PDF disclosure belong to a pre-v4
+    // copy alone, so every sentence naming the old print mode carries the pre-v4 condition
+    const mentions = agentBody.split(/[.!?]\s+/).filter((sentence) => sentence.includes("old print mode"));
+    expect(mentions.length).toBeGreaterThan(0);
+    for (const sentence of mentions) expect(sentence).toMatch(/pre-v4/i);
   });
 
   it("keeps figure numbering static and checklists persistence-free", () => {
@@ -144,7 +148,9 @@ describe("genre routing contract", () => {
     expect(skillBody).toContain("roadmap");
     expect(skillBody).toContain("release notes");
     expect(skillBody).toContain("Ctrl+K");
-    expect(skillBody).toMatch(/contract:artifact-forger v\d+/);
+    // the inline fallback's staleness trigger compares the two copies' markers — no fixed `vN` floor (it named `contract:artifact-forger v4`)
+    expect(skillBody).toContain("`contract:artifact-forger` marker older than the canonical copy's");
+    expect(skillBody).not.toMatch(/contract:artifact-forger v\d/);
   });
 
   it("carries the PRINT-MODE v4 rules: identity, cover, presets, PDF export via the package script", () => {
@@ -167,8 +173,8 @@ describe("genre routing contract", () => {
     ]) {
       expect(agentBody, marker).toContain(marker);
     }
-    // the stale-template fallback now reads the marker generically and discloses the old print mode
-    expect(agentBody).toMatch(/older marker/);
+    // the stale-template fallback reads the marker generically; the old-print-mode clause and its print/PDF disclosure are a pre-v4 copy's alone
+    expect(agentBody).toContain("the stale line ends `· prints with the old print mode` only for a pre-v4 copy");
     expect(agentBody).not.toContain("contract:artifact-forger v2");
     expect(skillBody).toContain("export_pdf.py");
     expect(skillBody).toContain("artifact-date");
@@ -192,7 +198,9 @@ describe("genre routing contract", () => {
       expect(skillBody).toContain(marker);
     }
     expect(skillBody).toContain("source of truth");
-    expect(skillBody).toMatch(/contract:artifact-forger v\d+/);
+    // a stale inline build leaves the project template alone: the canonical kit exactly once (replaced or added), the staleness reported
+    expect(skillBody).toContain("canonical kit block exactly once");
+    expect(skillBody).toContain("never edit the project's template");
   });
 });
 
