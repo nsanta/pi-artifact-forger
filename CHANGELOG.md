@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+_This section also folds in the 0.3.0 and 0.3.1 releases, which shipped without their own changelog sections._
+
 ### Added
 
 - `scripts/open-artifact.mjs` (`node scripts/open-artifact.mjs <artifact.html> [--dry-run]`): opens a finished artifact in the default browser on Linux, macOS and Windows — the forger's open step as one command, picked from `process.platform` and never from which command happens to exist. Linux launches the browser `xdg-settings get default-web-browser` names, by its desktop entry when its file is on the search path (`gtk-launch <id> <url>`; an id with no entry file takes the fallback) — the `text/html` handler `xdg-open` follows is not the default browser — with the stated `xdg-open` fallback when none is registered or the launch does not start; macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`. Detached and never awaited, the `file://` URL as one argument and never a shell string, one `opened` / `skipped:` line on stdout, exit 0 or 2 (a missing argument, a missing file or a non-`.html` path), `--dry-run` prints the opener and launches nothing. `agents/artifact-forger.md` §4 step 1 and the skill's rule 8 call it in place of the `xdg-open` / `open` conditional; #22's pins on the two command lines and on `` `xdg-open`/`open` guarded `` gave way to a pin on the script's command, because the lines they pinned are gone. `tests/open-artifact.test.ts` injects the platform, the environment, the browser answer and the launch, so no test starts a browser. No contract bump and no examples regeneration: the template is unchanged. `npm run install:agent` refreshes the installed agent (#24).
