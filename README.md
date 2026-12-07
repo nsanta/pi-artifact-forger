@@ -27,6 +27,7 @@ Extracted from `../pi-elephant-goldfish` (which uses it to make EGM plans review
 - Project bootstrap of the versioned design contract (`contract:artifact-forger v6`); stale templates detected, never edited — upgrade by full re-bootstrap.
 - Versioned PDF export: `npm run make:pdf` regenerates the reference PDFs in `examples/pdf/`; `python3 scripts/export_pdf.py <artifact.html>` exports any artifact (Python Playwright, never auto-installed).
 - Headless render check: `node scripts/check-render.mjs <artifact.html>` opens an artifact in a detected Chrome/Chromium (never installed) and reports console errors, diagram render + SVG fit, Chart.js canvases, TOC / scrollspy / Ctrl+K and print identity in one block (`--json`, `--viewport N`); skips with a notice without a browser or offline.
+- Open an artifact in the default browser on Linux, macOS and Windows: `node scripts/open-artifact.mjs <artifact.html> [--dry-run]` — the agent's own open step. Linux launches the browser `xdg-settings` names by its desktop entry, with `xdg-open` as the stated fallback; macOS `open`, Windows `rundll32`. Detached, one `opened` / `skipped:` line, installs nothing; `--dry-run` prints the command and launches nothing.
 - `examples/` — one sample artifact per use case with a navigable [`index`](examples/index.html), regenerable via `npm run make-examples`.
 - `scripts/forge.mjs` — assembles an artifact from a spec + body on the design contract without the agent reading the template (`build`), validates artifact structure (`check`), and `forge.mjs components` prints the `resources/artifact-forger/COMPONENTS.md` component cheat sheet; Node built-ins only. `scripts/make-examples.mjs` is built on it.
 
@@ -111,7 +112,7 @@ It renders what the installer would write and compares it with each installed fi
 
 In any pi session, in any project — the full phrase reference lives in the [user guide](docs/user-guide.md):
 
-- *"Make a dashboard of our Q3 cloud spend"* → the session delegates to `artifact-forger`, which bootstraps `artifacts/_template.html` if the project has none, generates `artifacts/<name>.html`, and opens it in your browser. It returns just the path — no design-system context leaks into your session.
+- *"Make a dashboard of our Q3 cloud spend"* → the session delegates to `artifact-forger`, which bootstraps `artifacts/_template.html` if the project has none, generates `artifacts/<name>.html`, and opens it in your default browser on Linux, macOS and Windows. It returns just the path — no design-system context leaks into your session.
 - *"Draft a tech spec for the importer"* / *"write up this migration as a runbook"* → the agent auto-detects the genre: dense data → dashboard; work summary → report; proposal → tech-spec / product-spec; decision record → ADR-style decision layout; milestone plan → roadmap; release notes/changelog and migration guides get dedicated structures; procedure → manual. Document genres get a reading layout with TOC, callouts, tables, sortable/filterable tables, `Ctrl+K` search, print-friendly styling, and statically numbered figures; you can always force a genre in the request.
 - *"Use the nordic palette"* / *"hand-drawn diagram style"* → per-artifact overrides.
 - Small tweaks ("add a chart", "change the wording") → edited in place, no delegation.
