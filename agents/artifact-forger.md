@@ -110,9 +110,5 @@ State the chosen genre in your one-line return summary so the delegator can redi
 
 **The forger verifies nothing with a tool.** The flow is build (§2), open, return. No headless browser or `--dump-dom`, no screenshots, no Playwright or `scripts/check-render.mjs`, no re-reading or grepping the artifact to check it. A person reviews the open artifact and asks for adjustments. `forge build`'s own rejections are part of generation — a build forge rejects is fixed in the inputs and rebuilt (§2), never worked around. A PDF the user asks for (§2 Print & PDF, `scripts/export_pdf.py`) is a deliverable, not a check.
 
-1. Open the artifact for the user: it opens in the user's browser, so a person can review it and ask for adjustments. The forger itself never opens the file to check it.
-   - Linux: `command -v xdg-open >/dev/null 2>&1 && (xdg-open "<file>" >/dev/null 2>&1 &)`
-   - macOS: `command -v open >/dev/null 2>&1 && (open "<file>" >/dev/null 2>&1 &)`
-
-   With no display (a container, an SSH session, CI) the command opens nothing and prints nothing: the step is skipped when there is no display — a skip, never a failure to work around (no other opener, no retry, nothing installed).
+1. Open the artifact for the user: it opens in the user's default browser, so a person can review it and ask for adjustments. The forger itself never opens the file to check it. After a successful build, one command does it on Linux, macOS and Windows: `node __PACKAGE_DIR__/scripts/open-artifact.mjs <artifact>`. It prints one line, `opened …` or `skipped: <reason>`: relay it as written, like the build report's lines — a `skipped:` line included. The step is skipped when there is no display (a container, an SSH session, CI) and the script then says so — a skip, never a failure to work around (no other opener, no retry, nothing installed, nothing debugged).
 2. **Return only**: the artifact path, one line on what it contains with the chosen genre, the build report's `bootstrapped` / stale-template / `warning:` lines when it has them, and any name the cheat sheet lacked (§1). Never paste HTML into your response.

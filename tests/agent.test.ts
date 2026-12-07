@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
 
@@ -270,17 +270,17 @@ describe("agent flow: build, open for the user, return — no forge check, no to
     }
   });
 
-  it("keeps the open step as §4 step 1 with its two guarded commands verbatim, and the return step as step 2 — there is no step 3", () => {
+  it("keeps the open step as §4 step 1 with one command — the open-artifact script — and the return step as step 2; there is no step 3", () => {
     const s4 = section4();
     for (const fragment of ["never opens the file to check it", "skipped when there is no display", "never a failure to work around"]) {
       expect(s4, fragment).toContain(fragment);
     }
-    for (const command of [
-      'command -v xdg-open >/dev/null 2>&1 && (xdg-open "<file>" >/dev/null 2>&1 &)',
-      'command -v open >/dev/null 2>&1 && (open "<file>" >/dev/null 2>&1 &)',
-    ]) {
-      expect(s4, command).toContain(command);
-    }
+    // #22 pinned the two guarded shell lines verbatim (`command -v xdg-open …`, `command -v open …`); by #24 they are
+    // gone — one script opens the artifact now, on Linux, macOS and Windows — so the pin is on its command instead
+    expect(s4).toContain("`node __PACKAGE_DIR__/scripts/open-artifact.mjs <artifact>`");
+    // the script's one line is relayed, never debugged — a `skipped:` line included
+    expect(s4).toContain("as written");
+    expect(s4).toContain("`skipped:`");
     // the numbered steps are exactly these two, in this order: open for the user, then return
     expect(s4.match(/^\d+\. /gm)).toEqual(["1. ", "2. "]);
     expect(s4).toMatch(/^1\. Open /m);
@@ -289,16 +289,19 @@ describe("agent flow: build, open for the user, return — no forge check, no to
 
   it("leaves no check in the agent's flow (negative pins on the whole file)", () => {
     expect(agentBody).not.toMatch(/forge(\.mjs)? check/i);
-    for (const gone of ["Check what forge wrote", "without failing headless", "failed check", "one check"]) {
+    // `xdg-open` and `command -v`: the shell conditional the script replaces (#24) tested that a command exists, not the OS
+    for (const gone of ["Check what forge wrote", "without failing headless", "failed check", "one check", "xdg-open", "command -v"]) {
       expect(agentBody, gone).not.toContain(gone);
     }
   });
 
-  it("skill rule 8 carries the open step's wording on its one line, and no longer says headless-safe", () => {
+  it("skill rule 8 opens through the script — by a path that resolves from the skill's directory — and carries the open step's wording; no headless-safe, no xdg-open", () => {
     const rule = rule8();
     for (const fragment of [
       "open it for the user",
-      "`xdg-open`/`open` guarded",
+      // pinned long: the issue's `../scripts/open-artifact.mjs` is contained in this string and would pass on a path that
+      // does not resolve (the skill sits two levels below the package root); the next assertion resolves the rule's own path
+      "../../scripts/open-artifact.mjs",
       "skipped when there is no display",
       "never opened to check it",
       // kept from the old rule 8
@@ -307,7 +310,12 @@ describe("agent flow: build, open for the user, return — no forge check, no to
     ]) {
       expect(rule, fragment).toContain(fragment);
     }
+    // the check that would have caught an off-by-one `../`: the rule's path, resolved from the skill's directory, is the script
+    const command = /`node (\S+) <artifact>`/.exec(rule)?.[1] ?? "";
+    expect(command).toBe("../../scripts/open-artifact.mjs");
+    expect(existsSync(resolve(ROOT, "skills/artifact-forger", command))).toBe(true);
     expect(skillBody).not.toContain("headless-safe");
+    expect(skillBody).not.toContain("xdg-open");
   });
 });
 

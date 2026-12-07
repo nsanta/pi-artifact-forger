@@ -11,8 +11,8 @@ Open a pi session in any project and describe what you want in plain language.
 The session delegates to the `artifact-forger` agent (or falls back to the
 bundled skill when the agent is not installed), bootstraps the project's
 `artifacts/_template.html` if needed, writes `artifacts/<name>.html`, opens it
-in your browser, and returns only the path plus a one-line summary — the design
-system never enters your session's context.
+in your default browser on Linux, macOS and Windows, and returns only the path
+plus a one-line summary — the design system never enters your session's context.
 
 ### Genre auto-detection
 
@@ -339,6 +339,7 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 | Regenerate the three reference PDFs in `examples/pdf/` | `PYTHON_BIN=<python with Playwright> npm run make:pdf` |
 | Export any artifact to PDF | `python3 scripts/export_pdf.py <artifact.html> [--out-dir DIR]` or `/export-pdf` in a session |
 | Verify an artifact renders (headless Chrome/Chromium) | `node scripts/check-render.mjs artifacts/<name>.html` (`--json`, `--viewport N`) |
+| Open an artifact in the default browser (Linux, macOS, Windows) — the agent's own open step | `node scripts/open-artifact.mjs artifacts/<name>.html`; `--dry-run` prints the opener and launches nothing |
 | Upgrade a project's design contract | Delete `artifacts/_template.html` and generate an artifact — the next `forge build` re-bootstraps the canonical |
 
 Where things live after `npm run install:agent`:
