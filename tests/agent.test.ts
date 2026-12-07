@@ -35,6 +35,8 @@ describe("artifact-forger agent definition", () => {
 
   // §1 "Design contract": the text between the `## 1.` and `## 2.` headings
   const section1 = () => body.slice(body.indexOf("## 1."), body.indexOf("## 2."));
+  // §2 "Deriving an artifact from the template": the text between the `## 2.` and `## 3.` headings
+  const section2 = () => body.slice(body.indexOf("## 2."), body.indexOf("## 3."));
 
   it("names both template copies in §1's no-read rule: the installed canonical path closes the `cat ~/.pi/agent/…` loophole, and the legacy path stays absent", () => {
     const s1 = section1();
@@ -70,6 +72,22 @@ describe("artifact-forger agent definition", () => {
     // replaced, not deleted: the keep-by-region and inline-append pins moved to the forge-command and relay tests below
     expect(body).not.toContain("inline-append");
     expect(body).not.toContain("entire shared script block");
+  });
+
+  it("§2 edits an existing artifact in place — the rule's three sentences, each pinned whole from §2", () => {
+    const s2 = section2();
+    // part 1: before an artifact exists there is nothing to edit, so a rejected build still goes back to the inputs
+    expect(s2, "part 1: a rejected build is fixed in the inputs").toContain("Before an artifact exists, a rejected build (the `</script` / backtick / `${` / unpinned-`extraScripts` cases, named by the report) is fixed in the inputs and rebuilt");
+    // part 2: the scratch inputs are not kept, so the artifact is the only copy of its content — a requested adjustment is an edit, never a rebuild
+    expect(s2, "part 2: a requested adjustment is edited in place").toContain("Once the artifact exists it is the thing to change: a requested adjustment (content, charts, diagrams, wording) is edited in place, never rebuilt from the scratch inputs, which are not kept");
+    // part 3: the edit leaves the template-copied regions alone, and the diagram sources are named as the artifact's own because the build writes them inside the shared script
+    expect(s2, "part 3: the edit leaves the template-copied regions alone").toContain("An in-place edit leaves alone the regions the build copied from the template: the sticky header's own markup around its title, badge and subtitle (the build wrote those three from `spec.json`; they are the artifact's), the shared script around `MERMAID_DIAGRAMS` (the diagram sources are the artifact's own) and the Document Kit");
+  });
+
+  it("§2 no longer forbids editing a built artifact — the never-hand-edited rule and its failed-check clause are gone (negative pin)", () => {
+    // exact strings: §4 step 2 keeps "never a hand edit" until #22 removes the check step, so a broader `hand edit` pin would fail there
+    expect(body).not.toContain("never hand-edited");
+    expect(body).not.toContain("failed check");
   });
 
   it("protects project design contracts and defaults to dusk/light", () => {
