@@ -147,15 +147,16 @@ describe("genre routing contract", () => {
     expect(agentBody).toContain("no persistence");
   });
 
-  it("routes decision/roadmap with precedence, and pins the three forge commands through the package token", () => {
+  it("routes decision/roadmap with precedence, and pins the two forge commands through the package token", () => {
     expect(agentBody).toContain("decision");
     expect(agentBody).toContain("roadmap");
     expect(agentBody).toContain("as the deliverable");
     expect(agentBody).toContain("rollout *section*");
     expect(agentBody.toLowerCase()).toContain("release notes");
     expect(agentBody).toContain("migration guide");
-    // the hand assembly ("entire shared script block") is forge's job now: build assembles, components prints the sheet, check validates — all via the installer-resolved token
-    for (const command of ["build", "components", "check"]) {
+    // the hand assembly ("entire shared script block") is forge's job now: build assembles, components prints the sheet — both via the installer-resolved token
+    // the `check` pin is removed, with its reason: it existed because the agent ran `forge check`; by the operator's decision (#22) it no longer does — a person or CI runs it
+    for (const command of ["build", "components"]) {
       expect(agentBody, command).toContain("__PACKAGE_DIR__/scripts/forge.mjs " + command);
     }
     expect(agentBody).toContain("one `<del>`/`<ins>` element per changed line");
@@ -237,6 +238,76 @@ describe("genre routing contract", () => {
     // a stale inline build leaves the project template alone: the canonical kit exactly once (replaced or added), the staleness reported
     expect(skillBody).toContain("canonical kit block exactly once");
     expect(skillBody).toContain("never edit the project's template");
+  });
+});
+
+describe("agent flow: build, open for the user, return — no forge check, no tool self-verification", () => {
+  const agentBody = readFileSync(resolve(ROOT, "agents/artifact-forger.md"), "utf8");
+  const skillBody = readFileSync(resolve(ROOT, "skills/artifact-forger/SKILL.md"), "utf8");
+  // §4 "Finish": the text from the `## 4.` heading to the end of the file
+  const section4 = () => agentBody.slice(agentBody.indexOf("## 4."));
+  // the inline fallback's rule 8, on one line like rules 0-9
+  const rule8 = () => skillBody.split("\n").find((line) => line.startsWith("8. ")) ?? "";
+
+  it("opens §4 with the rule: no tool verifies the artifact, a person does, and two boundaries keep it literal-safe", () => {
+    const s4 = section4();
+    // an unnumbered paragraph between the heading and step 1: a rule that governs the steps reads before them
+    expect(s4.slice(s4.indexOf("\n") + 1).trimStart().startsWith("**The forger verifies nothing with a tool.**")).toBe(true);
+    for (const fragment of [
+      "verifies nothing with a tool",
+      "--dump-dom",
+      "screenshots",
+      "Playwright",
+      "scripts/check-render.mjs",
+      "re-reading or grepping the artifact to check it",
+      "A person reviews the open artifact and asks for adjustments",
+      // boundary 1: forge's own build-time rejections are generation (fix the inputs and rebuild), never a check to work around
+      "rejections are part of generation",
+      // boundary 2: a requested PDF is printed through Playwright — a deliverable the rule must not read as refusing
+      "a deliverable, not a check",
+    ]) {
+      expect(s4, fragment).toContain(fragment);
+    }
+  });
+
+  it("keeps the open step as §4 step 1 with its two guarded commands verbatim, and the return step as step 2 — there is no step 3", () => {
+    const s4 = section4();
+    for (const fragment of ["never opens the file to check it", "skipped when there is no display", "never a failure to work around"]) {
+      expect(s4, fragment).toContain(fragment);
+    }
+    for (const command of [
+      'command -v xdg-open >/dev/null 2>&1 && (xdg-open "<file>" >/dev/null 2>&1 &)',
+      'command -v open >/dev/null 2>&1 && (open "<file>" >/dev/null 2>&1 &)',
+    ]) {
+      expect(s4, command).toContain(command);
+    }
+    // the numbered steps are exactly these two, in this order: open for the user, then return
+    expect(s4.match(/^\d+\. /gm)).toEqual(["1. ", "2. "]);
+    expect(s4).toMatch(/^1\. Open /m);
+    expect(s4).toMatch(/^2\. \*\*Return only\*\*:/m);
+  });
+
+  it("leaves no check in the agent's flow (negative pins on the whole file)", () => {
+    expect(agentBody).not.toMatch(/forge(\.mjs)? check/i);
+    for (const gone of ["Check what forge wrote", "without failing headless", "failed check", "one check"]) {
+      expect(agentBody, gone).not.toContain(gone);
+    }
+  });
+
+  it("skill rule 8 carries the open step's wording on its one line, and no longer says headless-safe", () => {
+    const rule = rule8();
+    for (const fragment of [
+      "open it for the user",
+      "`xdg-open`/`open` guarded",
+      "skipped when there is no display",
+      "never opened to check it",
+      // kept from the old rule 8
+      "artifacts/<kebab-case>.html",
+      "never paste the HTML into chat",
+    ]) {
+      expect(rule, fragment).toContain(fragment);
+    }
+    expect(skillBody).not.toContain("headless-safe");
   });
 });
 
