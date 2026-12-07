@@ -331,6 +331,7 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 |---|---|
 | Run the test suite | `npm test` |
 | (Re)install the agent + canonical template | `npm run install:agent` |
+| Check whether the installed agent + template still match the package — run it after every package update (`pi install`, `git pull`); read-only, `ok` / `stale` / `missing` per installed file, exit `0` when both copies are current | `npm run install:agent -- --check` — a non-zero exit means `npm run install:agent` |
 | Rebuild the template's Document Kit after editing its source (`resources/artifact-forger/_document-kit.html`) | `npm run build:template` — then regenerate `examples/` |
 | Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
 | Check artifact structure (envelope, balance, markers, identity, footer, figures, escapes, CDN pins, inline JS) | `node scripts/forge.mjs check artifacts/*.html [--json]` |
@@ -346,6 +347,8 @@ Where things live after `npm run install:agent`:
 - Canonical template: `~/.pi/agent/artifact-forger/_template.html`
 - Everything else stays in the package (skill ships with pi packages; examples
   and design docs live in the repository).
+
+After a package update (a fresh `pi install` or a `git pull`), run `npm run install:agent -- --check` from where the package lives: it renders what the installer would write, compares it with each of these two files and prints one line per file — `ok`, `stale` or `missing` — with the installed path. It changes nothing. Exit code `0` means both copies are current; a non-zero exit means running `npm run install:agent`.
 
 ### Verifying an artifact
 

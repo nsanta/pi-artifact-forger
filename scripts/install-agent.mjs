@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Installs the artifact-forger agent and canonical template into the user's
 // Pi agent directory (~/.pi/agent). Idempotent; safe to re-run after editing
-// the package sources.
+// the package sources. With --check it only reports whether the installed
+// copies match the package (ok, stale or missing per file) and writes nothing.
 //
 // The agent definition may contain the placeholders __DIAGRAM_SKILL_DIR__ and
 // __PACKAGE_DIR__; the installed copy gets absolute paths that differ per
@@ -25,16 +26,24 @@ export function renderAgent(source, pkgRoot) {
   return source.split(SKILL_DIR_TOKEN).join(diagramSkillDir(pkgRoot)).split(PACKAGE_DIR_TOKEN).join(resolve(pkgRoot));
 }
 
-export function install(pkgRoot, agentDir = join(homedir(), ".pi", "agent")) {
+/**
+ * The two files the installer maintains, in the order it handles them: each
+ * has a source in the package, a destination under the agent directory, the
+ * exact bytes the install writes (`reference`) and the write itself.
+ */
+function targets(pkgRoot, agentDir) {
   const agentSrc = join(pkgRoot, "agents", "artifact-forger.md");
   const agentDest = join(agentDir, "agents", "artifact-forger.md");
   const templateSrc = join(pkgRoot, "resources", "artifact-forger", "_template.html");
   const templateDest = join(agentDir, "artifact-forger", "_template.html");
-  const targets = [
+  return [
     {
       src: agentSrc,
       dest: agentDest,
       label: "agent definition",
+      // the installed copy never equals the raw source (its tokens are rendered
+      // to absolute paths): the reference is the text `write` puts there, as UTF-8
+      reference: () => Buffer.from(renderAgent(readFileSync(agentSrc, "utf8"), pkgRoot), "utf8"),
       write: () => {
         mkdirSync(dirname(agentDest), { recursive: true });
         writeFileSync(agentDest, renderAgent(readFileSync(agentSrc, "utf8"), pkgRoot));
@@ -44,18 +53,24 @@ export function install(pkgRoot, agentDir = join(homedir(), ".pi", "agent")) {
       src: templateSrc,
       dest: templateDest,
       label: "canonical template",
+      reference: () => readFileSync(templateSrc),
       write: () => {
         mkdirSync(dirname(templateDest), { recursive: true });
         copyFileSync(templateSrc, templateDest);
       },
     },
   ];
+}
+
+export function install(pkgRoot, agentDir = join(homedir(), ".pi", "agent")) {
+  const files = targets(pkgRoot, agentDir);
+  const agentDest = files[0].dest; // the sanity check below reads the installed agent
 
   // Legacy names from the pre-package setup (pi-elephant-goldfish, 2026-11-20).
   const legacy = [join(agentDir, "agents", "artifact-forge.md"), join(agentDir, "artifact-forge")];
 
   let failed = false;
-  for (const { src, dest, label, write } of targets) {
+  for (const { src, dest, label, write } of files) {
     if (!existsSync(src)) {
       console.error(`missing package ${label}: ${src}`);
       failed = true;
@@ -90,8 +105,42 @@ export function install(pkgRoot, agentDir = join(homedir(), ".pi", "agent")) {
   return !failed;
 }
 
+/**
+ * Read-only counterpart of install(): each installed file is compared byte
+ * for byte with what the install would write now. Prints one line per target,
+ * `<status> <label>: <dest>` — ok, stale (something is there and differs) or
+ * missing — and returns true only when both are ok. Creates, modifies and
+ * deletes nothing.
+ */
+export function check(pkgRoot, agentDir = join(homedir(), ".pi", "agent")) {
+  let current = true;
+  for (const { src, dest, label, reference } of targets(pkgRoot, agentDir)) {
+    if (!existsSync(src)) {
+      console.error(`missing package ${label}: ${src}`);
+      current = false;
+      continue;
+    }
+    let status = "missing";
+    if (existsSync(dest)) {
+      // something is at the path: ok only when it reads as a file holding the
+      // install's exact bytes — a directory in its place reads stale
+      let bytes;
+      try {
+        bytes = readFileSync(dest);
+      } catch {
+        // a directory, or a file that will not read: not the install's bytes
+      }
+      status = bytes?.equals(reference()) ? "ok" : "stale";
+    }
+    console.log(`${status} ${label}: ${dest}`);
+    if (status !== "ok") current = false;
+  }
+  return current;
+}
+
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  if (!install(pkgRoot)) process.exitCode = 1;
+  const ok = process.argv.includes("--check") ? check(pkgRoot) : install(pkgRoot);
+  if (!ok) process.exitCode = 1;
 }
