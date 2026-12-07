@@ -10,9 +10,27 @@ function frontmatter(path: string): Record<string, string> {
   const match = /^---\n([\s\S]*?)\n---/.exec(raw);
   expect(match, `frontmatter block in ${path}`).toBeTruthy();
   const out: Record<string, string> = {};
+  // the key of a `key: >-` folded scalar whose indented continuation lines are being collected
+  let folded: string | undefined;
   for (const line of match![1].split("\n")) {
+    if (folded !== undefined && /^\s/.test(line)) {
+      // folded the way pi's yaml parse reads it: joined by single spaces, never a key of its own
+      out[folded] = out[folded] ? `${out[folded]} ${line.trim()}` : line.trim();
+      continue;
+    }
+    folded = undefined;
     const idx = line.indexOf(":");
-    if (idx > 0) out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+    if (idx > 0) {
+      const key = line.slice(0, idx).trim();
+      const value = line.slice(idx + 1).trim();
+      // the `>-` indicator is dropped; the indented lines below carry the value
+      if (value === ">-") {
+        folded = key;
+        out[key] = "";
+      } else {
+        out[key] = value;
+      }
+    }
   }
   return out;
 }
@@ -298,6 +316,42 @@ describe("package surface", () => {
     const fm = frontmatter(resolve(ROOT, "skills/artifact-forger/SKILL.md"));
     expect(fm.name).toBe("artifact-forger");
     expect(fm.description).toBeTruthy();
+  });
+
+  it("scopes the skill's description to delivery and keeps everything it named, within pi's 1024-character limit", () => {
+    const description = frontmatter(resolve(ROOT, "skills/artifact-forger/SKILL.md")).description;
+    expect(description.length).toBeLessThanOrEqual(1024);
+    // the when-clause: the positive condition, the finished plan that still loads the skill, and the requests that do not
+    for (const clause of [
+      "Load this skill only when any research, data collection or analysis is finished and an HTML or PDF deliverable is asked for",
+      "rendering a finished plan, roadmap or spec as an artifact counts",
+      "Do not load it for research, data collection, analysis or planning",
+    ]) {
+      expect(description, clause).toContain(clause);
+    }
+    // every input, kind, feature and request the description named before the when-clause
+    for (const term of [
+      "plans, reports, and data",
+      "dashboards, diagrams, visual explainers",
+      "five palettes",
+      "light/dark modes",
+      "Chart.js",
+      "Mermaid theming",
+      "print stylesheet",
+      "A4/Letter",
+      "running header/footer",
+      "cover pages",
+      "PDF export script",
+      "artifact-forger subagent",
+      "inline generation",
+      '"PDF"',
+      '"print version"',
+      '"handout"',
+      '"export as PDF"',
+      "existing artifacts",
+    ]) {
+      expect(description, term).toContain(term);
+    }
   });
 
   it("declares pi skills and the installer script", () => {

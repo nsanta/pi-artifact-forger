@@ -10,6 +10,10 @@ description: >-
   delegating to the artifact-forger subagent when it is installed; fall back
   to inline generation with these rules. Also answers "PDF", "print version",
   "handout" and "export as PDF" requests for existing artifacts.
+  Load this skill only when any research, data collection or analysis is
+  finished and an HTML or PDF deliverable is asked for (rendering a
+  finished plan, roadmap or spec as an artifact counts). Do not load it
+  for research, data collection, analysis or planning.
 ---
 
 # Artifact Forging
