@@ -10,9 +10,27 @@ function frontmatter(path: string): Record<string, string> {
   const match = /^---\n([\s\S]*?)\n---/.exec(raw);
   expect(match, `frontmatter block in ${path}`).toBeTruthy();
   const out: Record<string, string> = {};
+  // the key of a `key: >-` folded scalar whose indented continuation lines are being collected
+  let folded: string | undefined;
   for (const line of match![1].split("\n")) {
+    if (folded !== undefined && /^\s/.test(line)) {
+      // folded the way pi's yaml parse reads it: joined by single spaces, never a key of its own
+      out[folded] = out[folded] ? `${out[folded]} ${line.trim()}` : line.trim();
+      continue;
+    }
+    folded = undefined;
     const idx = line.indexOf(":");
-    if (idx > 0) out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+    if (idx > 0) {
+      const key = line.slice(0, idx).trim();
+      const value = line.slice(idx + 1).trim();
+      // the `>-` indicator is dropped; the indented lines below carry the value
+      if (value === ">-") {
+        folded = key;
+        out[key] = "";
+      } else {
+        out[key] = value;
+      }
+    }
   }
   return out;
 }
