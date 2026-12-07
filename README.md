@@ -99,6 +99,14 @@ It also removes legacy `artifact-forge` copies left over from the pre-package se
 
 The script **copies** files, so updating the package (`git pull`, or a fresh `pi install`) does **not** refresh the user-global copies on its own — re-run the script after every update. And never edit the installed copies in place: edit the package source, then re-run.
 
+After a package update, the check says whether the installed copies still match it. Run it from wherever the package lives (above) — it changes nothing:
+
+```sh
+npm run install:agent -- --check     # or: node scripts/install-agent.mjs --check
+```
+
+It renders what the installer would write and compares it with each installed file, printing one line per file — `ok`, `stale` (installed ≠ package) or `missing` — with the installed path. Exit code `0` means both copies are current; a non-zero exit means running `npm run install:agent`.
+
 ## Usage
 
 In any pi session, in any project — the full phrase reference lives in the [user guide](docs/user-guide.md):
