@@ -247,6 +247,42 @@ describe("package surface", () => {
     expect(fm.description).toBeTruthy();
   });
 
+  it("scopes the skill's description to delivery and keeps everything it named, within pi's 1024-character limit", () => {
+    const description = frontmatter(resolve(ROOT, "skills/artifact-forger/SKILL.md")).description;
+    expect(description.length).toBeLessThanOrEqual(1024);
+    // the when-clause: the positive condition, the finished plan that still loads the skill, and the requests that do not
+    for (const clause of [
+      "Load this skill only when any research, data collection or analysis is finished and an HTML or PDF deliverable is asked for",
+      "rendering a finished plan, roadmap or spec as an artifact counts",
+      "Do not load it for research, data collection, analysis or planning",
+    ]) {
+      expect(description, clause).toContain(clause);
+    }
+    // every input, kind, feature and request the description named before the when-clause
+    for (const term of [
+      "plans, reports, and data",
+      "dashboards, diagrams, visual explainers",
+      "five palettes",
+      "light/dark modes",
+      "Chart.js",
+      "Mermaid theming",
+      "print stylesheet",
+      "A4/Letter",
+      "running header/footer",
+      "cover pages",
+      "PDF export script",
+      "artifact-forger subagent",
+      "inline generation",
+      '"PDF"',
+      '"print version"',
+      '"handout"',
+      '"export as PDF"',
+      "existing artifacts",
+    ]) {
+      expect(description, term).toContain(term);
+    }
+  });
+
   it("declares pi skills and the installer script", () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
     expect(pkg.pi.skills).toEqual(["skills/*"]);
