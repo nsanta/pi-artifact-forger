@@ -23,8 +23,26 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
       - run: npm audit --audit-level=high
       - run: npm run build:template -- --check
       - run: node scripts/forge.mjs check $(ls examples/*.html | grep -v index.html)
       - run: node scripts/make-examples.mjs --with-geo --check
+
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - run: python3 -m pip install playwright pypdf
+      - run: python3 -m playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: npx vitest run tests/export.test.ts

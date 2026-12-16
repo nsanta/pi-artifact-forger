@@ -61,7 +61,7 @@ export function setDiagrams(out, diagrams) {
     const base = lines[0].match(/^ */)[0].length;
     return lines.map((l) => l.slice(base)).join("\n");
   };
-  const re = /const MERMAID_DIAGRAMS = \{[\s\S]*?\n    \};/;
+  const re = /const MERMAID_DIAGRAMS = \{[\s\S]*?\n {4}\};/;
   const entries = Object.entries(diagrams)
     .map(([id, src]) => "      " + (JS_IDENTIFIER.test(id) ? id : JSON.stringify(id)) + ": `\n" + dedent(src) + "\n      `")
     .join(",\n");
@@ -126,6 +126,9 @@ export function insertBeforeLast(out, needle, text, reason) {
  * placeholders and the <html> target are metadata regions: with a `warn`
  * callback (build on a stale base) a missing one is reported and skipped,
  * otherwise it throws.
+ * @param {string} out
+ * @param {any} id
+ * @param {{ label?: string, cover?: string, warn?: (message: string) => void }} [options]
  */
 export function setIdentity(out, id, { label, cover, warn } = {}) {
   if (!id) return out;

@@ -26,6 +26,10 @@ const IMPLIED_END = new Set(["dd", "dt", "li", "optgroup", "option", "p", "rb", 
  * `</tr>`, …) are implied the way the HTML parser implies them, so they do
  * not change a verdict.
  */
+/**
+ * @typedef {{ tag: string, attrs: Record<string, string>, classes?: string[], children: any[], parent?: any, line?: number,
+ *   body?: string, bodyStart?: number, unclosed?: boolean, text?: string, start?: number }} HtmlNode
+ */
 export function parseHtml(html) {
   const lineStarts = [0];
   for (let i = 0; i < html.length; i++) if (html[i] === "\n") lineStarts.push(i + 1);
@@ -40,8 +44,11 @@ export function parseHtml(html) {
     return lo + 1;
   };
 
+  /** @type {HtmlNode} */
   const root = { tag: "#root", attrs: {}, children: [], parent: null };
+  /** @type {HtmlNode[]} */
   const stack = [root];
+  /** @type {HtmlNode[]} */
   const elements = [];
   const comments = [];
   const orphanEnds = [];
@@ -133,6 +140,7 @@ export function parseHtml(html) {
       else if (tag === "script" || tag === "style") orphanEnds.push({ tag, line });
       continue;
     }
+    /** @type {Record<string, string>} */
     const attrs = {};
     let slash = false;
     while (j < html.length) {

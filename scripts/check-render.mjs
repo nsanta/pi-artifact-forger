@@ -61,6 +61,7 @@ const collapse = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 // Terminal hygiene: text the artifact controls (console args, identity values, ids, a
 // browser's stderr) may carry control characters — the report and the notices drop
 // them; --json keeps them under JSON's own escaping.
+// eslint-disable-next-line no-control-regex -- control characters are what this filter removes
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
 const plain = (text) => String(text ?? "").replace(CONTROL, "");
 const truncate = (text, limit = TEXT_LIMIT) => {
@@ -756,6 +757,8 @@ const PRINT_JS = `(() => {
  * Renders `file` headless in the first detected browser that starts and returns
  * { status: 'ok' | 'failed' | 'skipped', reasons, failures, lines, json }.
  * Throws only UsageError (bad arguments); every environmental condition is a result.
+ * @param {string} file
+ * @param {{ viewport?: number, signal?: AbortSignal }} [options]
  */
 export async function renderCheck(file, { viewport = 1280, signal } = {}) {
   const started = Date.now();

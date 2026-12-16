@@ -1,7 +1,7 @@
 # User guide
 
 Everything you can ask for and everything you get. This guide covers the
-package as of 0.5.0 (contract `artifact-forger v7`).
+package as of 0.6.0 (contract `artifact-forger v7`).
 
 ---
 
@@ -349,6 +349,7 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 | Task | Command / action |
 |---|---|
 | Run the test suite | `npm test` |
+| Type-check the tests and scripts / lint the scripts | `npm run typecheck` / `npm run lint` |
 | (Re)install the agent + canonical template | `npm run install:agent` |
 | Check whether the installed agent + template still match the package — run it after every package update (`pi install`, `git pull`); read-only, `ok` / `stale` / `missing` per installed file, exit `0` when both copies are current | `npm run install:agent -- --check` — a non-zero exit means `npm run install:agent` |
 | Run the TypeScript type-check over the tests | `npm run typecheck` |

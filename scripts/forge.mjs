@@ -53,7 +53,9 @@ const USAGE = [
   "       node scripts/forge.mjs components",
 ].join("\n");
 
+/** @param {string[]} args @param {string[]} allowed @returns {Record<string, string>} */
 function parseFlags(args, allowed) {
+  /** @type {Record<string, string>} */
   const flags = {};
   for (let i = 0; i < args.length; i++) {
     const match = /^--([a-z]+)$/.exec(args[i]);

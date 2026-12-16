@@ -54,6 +54,7 @@ function makeDashboard(name, { header, swaps }) {
   examples[name] = out;
 }
 
+/** @param {string} name @param {{ header: any, body: string, diagrams?: Record<string, string>, chart?: any, keepChart?: boolean, keepMermaid?: boolean }} options */
 function makeDoc(name, { header, body, diagrams, chart, keepChart = true, keepMermaid = true }) {
   let out = TEMPLATE;
   if (!keepChart) out = out.replace(CHART_TAG, "");
@@ -547,6 +548,7 @@ const TAG_ORBIT = '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examp
 const TAG_HLJS = '<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>';
 const TAG_CYTO = '<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.0/dist/cytoscape.min.js" integrity="sha384-X7WMDD1lV+pn8w6J5+gz+4oe1KOb37V6QOOAFoNZHLuFqGfN3gKWUT5N7eiZewEo" crossorigin="anonymous"></script>';
 
+/** @param {string} name @param {{ header: any, body: string, diagrams?: Record<string, string>, chart?: any, keepChart?: boolean, keepMermaid?: boolean, extraScripts?: string[], authoringJs?: string }} opts */
 function makeDocEx(name, opts) {
   makeDoc(name, opts);
   if (opts.extraScripts) examples[name] = injectExtraScripts(examples[name], opts.extraScripts, name);

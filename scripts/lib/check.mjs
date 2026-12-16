@@ -25,6 +25,7 @@ const ESM_MESSAGE = {
   dynamicImport: DYNAMIC_IMPORT + " (dynamic import) is not allowed in inline JS — no ESM in artifacts",
   module: '<script type="module">: ESM import/export is not allowed in artifacts',
 };
+/** @type {[RegExp, string][]} */
 const NETWORK_MESSAGES = [
   [/\bXMLHttpRequest\b/g, "XMLHttpRequest is not allowed in inline JS — artifacts work over file:// and never call the network"],
   [/\bWebSocket\b/g, "WebSocket is not allowed in inline JS — artifacts work over file:// and never call the network"],
@@ -34,6 +35,7 @@ const NETWORK_MESSAGES = [
 
 // Contract v7: the CSP the template ships and check enforces. Every listed
 // directive must be present and may only carry the sources listed here.
+/** @type {[string, string[]][]} */
 const CSP_POLICY = [
   ["default-src", ["'none'"]],
   ["base-uri", ["'none'"]],
@@ -100,7 +102,7 @@ export const RULES = [
   },
   {
     name: "contract-marker",
-    run({ doc, metadata, fail }) {
+    run({ metadata, fail }) {
       if (!metadata.marker) fail(null, "contract:artifact-forger marker missing (expected <!-- contract:artifact-forger vN -->)");
     },
   },
@@ -209,11 +211,13 @@ export const RULES = [
         // the comments are blanked first (same length, same lines), so prose that begins with import or export is
         // not a statement and a call inside a comment is not a call; strings are kept as they are
         const body = blankComments(script.body ?? "");
-        for (const [re, message] of [
+        /** @type {[RegExp, string][]} */
+        const patterns = [
           [/\bfetch\(/g, ESM_MESSAGE.fetch],
           [/\bimport\(/g, ESM_MESSAGE.dynamicImport],
           ...NETWORK_MESSAGES,
-        ]) {
+        ];
+        for (const [re, message] of patterns) {
           for (const found of body.matchAll(re)) fail(doc.lineAt(script.bodyStart + found.index), message);
         }
         let offset = 0;

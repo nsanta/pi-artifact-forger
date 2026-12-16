@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-16
 
 ### Added
 
@@ -20,6 +20,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Type-checking now covers the scripts, not only the tests: `tsconfig.json` sets `checkJs` over `scripts/**/*.mjs` with JSDoc annotations for the parser/build/options helpers (zero errors, `npm run typecheck`), and ESLint 10 with a flat config (`eslint.config.mjs`, `npm run lint`) lints every `scripts/**/*.mjs` with `@eslint/js` recommended plus unused-vars/no-empty restrictions. `factory/checks.sh` runs both gates, and CI runs lint and typecheck on Node 20 and 22 plus a dedicated Python Playwright + `poppler-utils` job that executes `tests/export.test.ts` (previously skipped without local Playwright). `tests/factory-dashboard.test.ts` and `tests/factory-job.test.ts` cover the factory dashboard server (bundle, assets, JSON listings, path guards, loopback Host allowlist) and the offline factory CLI surface.
+- Factory tooling: committed the newer `factory/bin/job.ts` issue-contract/install checks and React dashboard bundle under `factory/dashboard/` with the dashboard Host-header allowlist (loopback only, DNS-rebinding guard), routed factory models to `nan/glm5.3-flash`/`nan/deepseek-v4-flash` with `lean`/`full` labels, and lowered `concurrency` to 2 to avoid concurrent provider rate limits.
 - Architecture: `scripts/forge.mjs` is now a thin facade over Node-built-in modules under `scripts/lib/` — `assemble.mjs` (regions, escaping, identity), `spec.mjs` (spec validation, `extraScripts`), `check.mjs` (rule registry with `minVersion` gating), `html.mjs` (browser-like tokenizer/tree builder), `js-lexer.mjs` (one shared JS comment/string/template/regex lexer used by both `forge check` and `build-template`), `build.mjs` (orchestrator), `cdn.mjs` (CDN/SRI policy), `atomic.mjs` (atomic file writes) and `util.mjs` — while preserving every historical export (`build`, `check`, `setHeader`, `setIdentity`, `setDiagrams`, `injectAuthoringJs`, region markers) and staying import-inert. `package.json` `files` adds `scripts/lib` so the published package keeps working; `tests/build-template.test.ts` copies the lib directory too.
 - Generator and build-tooling modes: `scripts/build-template.mjs --check` and `scripts/make-examples.mjs --check` compare without writing and exit 1 when stale (including orphan example files); both tools reject unknown arguments with the usage line and exit 2. `forge build`/`check`/`components` usage errors also exit 2 now (failures stay 1). All output writes go through the atomic temp-file + rename helper.
 - Testing and CI: new `tests/parser.test.ts` fuzzes `check()` with 250 seeded tag-soup inputs, differentially checks `parseHtml()` against happy-dom over 120 generated fragments, fuzzes the shared JS lexer, and covers atomic writes and the CDN tag policy; `tests/examples.test.ts` exercises the generator `--check` flow and the geo hash pin offline, and `tests/package.test.ts` covers the symlink refusal. `tsconfig.json` + `npm run typecheck` type-check the tests, and `.github/workflows/ci.yml` runs `npm ci`, typecheck, tests, `npm audit --audit-level=high`, the template check, `forge check` over every example and the geo example check on Node 20 and 22.

@@ -33,7 +33,7 @@ export function readJson(path) {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(path + ": invalid JSON (" + error.message + ")");
+    throw new Error(path + ": invalid JSON (" + error.message + ")", { cause: error });
   }
 }
 

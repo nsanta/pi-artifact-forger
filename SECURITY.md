@@ -83,6 +83,8 @@ contains.
   refuses to write through a symlink destination, so it can never overwrite a
   file outside `~/.pi/agent` through one.
 - **Supply chain in the repo gate.** `factory/checks.sh` runs `npm ci
-  --prefer-offline`, `npm test` and `npm audit --audit-level=high`; the dev
-  toolchain is kept current (`vitest` is on a release with no open advisory).
-  Optional Python tooling is never installed automatically.
+  --prefer-offline`, `npm audit --audit-level=high`, `npm run typecheck`,
+  `npm run lint` and `npm test`; `.github/workflows/ci.yml` repeats those on
+  Node 20 and 22 plus runs the Playwright PDF export tests in a separate job.
+  The dev toolchain is kept current (`vitest`/`eslint` are on releases with no
+  open advisories). Optional Python tooling is never installed automatically.

@@ -75,7 +75,7 @@ function withCanonicalKit(base, canonical) {
  * resolved against the current directory. Returns { out, lines }: the written
  * path and the report lines (plain text, never HTML). Throws on any invalid
  * input, before anything is written.
- * @param {{ project?: string, spec: string, body?: string, authoring?: string, out?: string }} [options]
+ * @param {{ project?: string, spec?: string, body?: string, authoring?: string, out?: string }} [options]
  */
 export function build({ project = process.cwd(), spec: specPath, body: bodyPath, authoring: authoringPath, out: outPath } = {}) {
   if (!specPath) throw usageError("--spec is required");

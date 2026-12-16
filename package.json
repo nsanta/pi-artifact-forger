@@ -1,6 +1,6 @@
 {
   "name": "pi-artifact-forger",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Artifact generation system for the Pi coding agent: a versioned single-file HTML design contract, a zero-context artifact-forger subagent, and the rules that turn plans and reports into reviewable, self-contained artifacts.",
   "keywords": [
     "pi-package",
@@ -42,7 +42,8 @@
     "install:agent": "node scripts/install-agent.mjs",
     "build:template": "node scripts/build-template.mjs",
     "make-examples": "node scripts/make-examples.mjs",
-    "make:pdf": "${PYTHON_BIN:-python3} scripts/export_pdf.py examples/report-sprint-42.html examples/tech-spec-importer-service.html examples/manual-importer-runbook.html --out-dir examples/pdf"
+    "make:pdf": "${PYTHON_BIN:-python3} scripts/export_pdf.py examples/report-sprint-42.html examples/tech-spec-importer-service.html examples/manual-importer-runbook.html --out-dir examples/pdf",
+    "lint": "eslint scripts"
   },
   "pi": {
     "skills": [
@@ -53,6 +54,9 @@
     ]
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
     "typescript": "^5.8.3",
     "vitest": "^5.1.2"

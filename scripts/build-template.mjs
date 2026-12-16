@@ -84,6 +84,7 @@ function strip(body, lang) {
   const n = body.length;
   // the previous significant token: { kind: "value" } (identifier, number, literal), { kind: "keyword", text },
   // { kind: "punct", text }, or { kind: "close", header } for `)`, `]`, `++` and `--`
+  /** @type {{ kind: string, text?: string, header?: boolean } | null} */
   let prev = null;
   const headers = []; // per open `(`: whether an if / while / for / with keyword precedes it
   let i = 0;
@@ -125,7 +126,7 @@ function strip(body, lang) {
     } else if (c === "/" && lang === "js" && regexAllowedAfterToken(prev)) {
       literal(() => scanRegex(body, i), "regex literal");
     } else if (c === "(") {
-      headers.push(prev !== null && prev.kind === "keyword" && HEADER_KEYWORDS.has(prev.text));
+      headers.push(prev !== null && prev.kind === "keyword" && typeof prev.text === "string" && HEADER_KEYWORDS.has(prev.text));
       prev = { kind: "punct", text: c };
       out.push(c, false);
       i++;
@@ -194,7 +195,7 @@ export function checkScript(js) {
   try {
     new Script(js);
   } catch (error) {
-    throw new Error("kit script does not parse: " + error.message);
+    throw new Error("kit script does not parse: " + error.message, { cause: error });
   }
 }
 
@@ -301,10 +302,12 @@ if (isMain) {
     try {
       const template = readText(TEMPLATE_PATH);
       const { text, sizes } = buildTemplate(template, readText(KIT_SOURCE_PATH));
-      for (const [label, body] of [
+      /** @type {[string, { readable: number, stripped: number }][]} */
+      const bodies = [
         ["<style>", sizes.style],
         ["<script>", sizes.script],
-      ]) {
+      ];
+      for (const [label, body] of bodies) {
         console.log(label + ": " + body.readable + " bytes readable → " + body.stripped + " bytes stripped");
       }
       console.log("template: " + sizes.template.before + " bytes → " + sizes.template.after + " bytes");
