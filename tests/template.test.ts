@@ -14,10 +14,21 @@ describe("canonical template design contract", () => {
   });
 
   it("pins CDN builds and never floats @latest", () => {
-    for (const pin of ["mermaid@11.4.1", "chart.js@4.4.7", "lucide@0.460.0"]) {
+    for (const pin of ["mermaid@11.4.1", "chart.js@4.4.7", "lucide@0.460.0", "cdn.tailwindcss.com/3.4.17"]) {
       expect(template).toContain(pin);
     }
     expect(template).not.toMatch(/@latest/);
+    // no bare, unpinned Tailwind Play URL
+    expect(template).not.toMatch(/cdn\.tailwindcss\.com["/](?![0-9])/);
+  });
+
+  it("pins every jsDelivr script with an SRI hash and CORS mode", () => {
+    const scripts = [...template.matchAll(/<script\b[^>]*\bsrc="(https:\/\/cdn\.jsdelivr\.net[^"]*)"[^>]*>/g)];
+    expect(scripts.length).toBeGreaterThanOrEqual(3);
+    for (const [tag, src] of scripts) {
+      expect(tag, src).toMatch(/\sintegrity="sha384-[A-Za-z0-9+/]+=*"/);
+      expect(tag, src).toMatch(/\scrossorigin="anonymous"/);
+    }
   });
 
   it("supports the diagram look knob (classic|neo|handDrawn compatible)", () => {

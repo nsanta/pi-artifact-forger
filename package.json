@@ -23,12 +23,16 @@
     "url": "git+https://github.com/nsanta/pi-artifact-forger.git"
   },
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "files": [
     "resources",
     "agents",
     "skills",
     "prompts",
-    "scripts",
+    "scripts/*.mjs",
+    "scripts/*.py",
     "CHANGELOG.md"
   ],
   "scripts": {
@@ -49,6 +53,6 @@
   "devDependencies": {
     "happy-dom": "^21.0.4",
     "typescript": "^5.8.3",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
   }
 }

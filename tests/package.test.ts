@@ -159,7 +159,11 @@ describe("PDF export script", () => {
   const script = resolve(ROOT, "scripts", "export_pdf.py");
 
   it("ships in the package and compiles", () => {
-    expect(read(resolve(ROOT, "package.json"))).toContain('"scripts"'); // scripts/ is in `files`
+    const pkg = JSON.parse(read(resolve(ROOT, "package.json")));
+    expect(pkg.files).toContain("scripts/*.py");
+    expect(pkg.files).toContain("scripts/*.mjs");
+    // a directory entry would also pack scripts/__pycache__ created by py_compile
+    expect(pkg.files).not.toContain("scripts");
     expect(existsSync(script)).toBe(true);
     const py = spawnSync("python3", ["-m", "py_compile", script], { encoding: "utf8" });
     expect(py.status, py.stderr).toBe(0);

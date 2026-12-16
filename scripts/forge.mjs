@@ -25,8 +25,10 @@ import { fileURLToPath } from "node:url";
 /* Shared assembler (also used by scripts/make-examples.mjs)           */
 /* ------------------------------------------------------------------ */
 
-export const CHART_TAG = '  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>\n';
-export const MERMAID_TAG = '  <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>\n';
+export const CHART_TAG =
+  '  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC" crossorigin="anonymous"></script>\n';
+export const MERMAID_TAG =
+  '  <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js" integrity="sha384-rbtjAdnIQE/aQJGEgXrVUlMibdfTSa4PQju4HDhN3sR2PmaKFzhEafuePsl9H/9I" crossorigin="anonymous"></script>\n';
 export const START = "<!-- GENRE:DASHBOARD STARTER -->";
 export const END = "<!-- /GENRE:DASHBOARD STARTER -->";
 export const KIT_START = "<!-- GENRE:DOCUMENT KIT -->";
@@ -45,6 +47,12 @@ const HTML_OPEN = '<html lang="en"';
 
 const named = (label) => (label ? label + ": " : "");
 
+// Spec values are data, never markup: a title, badge, subtitle or identity value
+// that holds `<`, `>`, `&` or a quote must not become markup or break out of an
+// attribute when it is spliced into the artifact.
+export const escapeText = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const escapeAttr = (value) => escapeText(value).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
 // Every value these functions insert goes in through a function replacer, so
 // it stays literal: `$&`, `$'`, `$1` in a title or a diagram source are never
 // read as a replacement pattern.
@@ -60,10 +68,10 @@ export function setHeader(out, { title, badge, subtitle }) {
     if (!(typeof pattern === "string" ? out.includes(pattern) : pattern.test(out))) throw new Error("header placeholder not found: " + region);
   }
   return out
-    .replace(HEADER_TITLE, () => "<title>" + title + "</title>")
-    .replace(HEADER_H1, () => title)
-    .replace(HEADER_BADGE, () => ">" + badge + "<")
-    .replace(HEADER_SUBTITLE, () => subtitle);
+    .replace(HEADER_TITLE, () => "<title>" + escapeText(title) + "</title>")
+    .replace(HEADER_H1, () => escapeText(title))
+    .replace(HEADER_BADGE, () => ">" + escapeText(badge) + "<")
+    .replace(HEADER_SUBTITLE, () => escapeText(subtitle));
 }
 
 // A diagram id becomes a key of the MERMAID_DIAGRAMS object literal, so it must be a
@@ -139,10 +147,10 @@ export function injectAuthoringJs(out, js, label) {
 export function setIdentity(out, id, { label, cover, warn } = {}) {
   if (!id) return out;
   const metas = [
-    id.version ? '<meta name="artifact-version" content="' + id.version + '" />' : '',
-    '<meta name="artifact-date" content="' + id.date + '" />',
-    id.status ? '<meta name="artifact-status" content="' + id.status + '" />' : '',
-    id.source ? '<meta name="artifact-source" content="' + id.source + '" />' : '',
+    id.version ? '<meta name="artifact-version" content="' + escapeAttr(id.version) + '" />' : '',
+    '<meta name="artifact-date" content="' + escapeAttr(id.date) + '" />',
+    id.status ? '<meta name="artifact-status" content="' + escapeAttr(id.status) + '" />' : '',
+    id.source ? '<meta name="artifact-source" content="' + escapeAttr(id.source) + '" />' : '',
   ].filter(Boolean).join("\n  ");
   if (!out.includes(IDENTITY_PLACEHOLDER)) {
     if (!warn) throw new Error(named(label) + "identity meta placeholders not found");
@@ -151,10 +159,10 @@ export function setIdentity(out, id, { label, cover, warn } = {}) {
     out = out.replace(IDENTITY_PLACEHOLDER, () => "  " + metas);
   }
   let htmlAttrs = "";
-  if (id.page) htmlAttrs += ' data-page="' + id.page + '"';
-  if (id.breaks) htmlAttrs += ' data-breaks="' + id.breaks + '"';
-  if (id.print) htmlAttrs += ' data-print="' + id.print + '"';
-  if (id.printMode) htmlAttrs += ' data-print-mode="' + id.printMode + '"';
+  if (id.page) htmlAttrs += ' data-page="' + escapeAttr(id.page) + '"';
+  if (id.breaks) htmlAttrs += ' data-breaks="' + escapeAttr(id.breaks) + '"';
+  if (id.print) htmlAttrs += ' data-print="' + escapeAttr(id.print) + '"';
+  if (id.printMode) htmlAttrs += ' data-print-mode="' + escapeAttr(id.printMode) + '"';
   if (htmlAttrs) {
     if (!out.includes(HTML_OPEN)) {
       if (!warn) throw new Error(named(label) + '<html lang="en" not found (print presets)');
@@ -164,6 +172,7 @@ export function setIdentity(out, id, { label, cover, warn } = {}) {
     }
   }
   if (cover) {
+    // the cover is markup by contract (the caller's HTML), unlike the spec's text fields
     if (!out.includes('<div class="doc">')) throw new Error(named(label) + "no .doc container for the cover");
     out = out.replace('<div class="doc">', () => '<div class="doc">\n' + cover);
   }
@@ -267,6 +276,9 @@ function rejectClosingTag(text, label) {
   if (/<\/script/i.test(text)) throw new Error(label + ': "</script" would end the inline script early');
 }
 
+const EXTRA_SCRIPT_ATTRS = new Set(["src", "integrity", "crossorigin"]);
+const SRI_HASH = /^sha(?:256|384|512)-[A-Za-z0-9+/]+=*$/;
+
 function checkExtraScript(entry, index) {
   const label = "extraScripts[" + index + "]";
   const reject = (reason) => {
@@ -278,13 +290,24 @@ function checkExtraScript(entry, index) {
   if (tag[2].trim()) reject("inline code is not allowed (tag with a body)");
   const attrs = tag[1].trim();
   if (!attrs) reject("missing src (no other attributes are allowed)");
-  const src = /^src="(https:\/\/[^"]+)"$/.exec(attrs);
-  if (!src) {
-    if (/^src="http:\/\//i.test(attrs)) reject("http:// is not allowed — use https");
-    if (/^src="[^"]*"$/.test(attrs)) reject("src must be an https:// URL with a pinned version");
-    reject("unexpected attributes (only src is allowed): " + attrs);
+  // only src, plus the optional SRI pair integrity + crossorigin, in any order
+  const parsed = {};
+  const rest = attrs.replace(/([a-z-]+)="([^"]*)"/g, (_, name, value) => {
+    parsed[name] = value;
+    return "";
+  }).trim();
+  if (rest) reject("unexpected attributes (only src, integrity and crossorigin are allowed): " + attrs);
+  for (const name of Object.keys(parsed)) {
+    if (!EXTRA_SCRIPT_ATTRS.has(name)) reject("unexpected attributes (only src, integrity and crossorigin are allowed): " + name);
   }
-  if (!/@\d/.test(src[1])) reject("unversioned URL — pin a version (@N.N.N)");
+  const src = parsed.src;
+  if (src === undefined) reject("missing src (no other attributes are allowed)");
+  if (/^http:\/\//i.test(src)) reject("http:// is not allowed — use https");
+  if (!/^https:\/\//.test(src)) reject("src must be an https:// URL with a pinned version");
+  if (!/@\d/.test(src)) reject("unversioned URL — pin a version (@N.N.N)");
+  if (parsed.integrity !== undefined && !SRI_HASH.test(parsed.integrity)) reject('integrity must be an SRI hash ("sha384-…")');
+  if (parsed.crossorigin !== undefined && parsed.crossorigin !== "anonymous") reject('crossorigin must be "anonymous" (CDNs do not set credentials)');
+  if (parsed.integrity !== undefined && parsed.crossorigin !== "anonymous") reject('integrity requires crossorigin="anonymous" (SRI needs a CORS response)');
 }
 
 /** True when `out` is `template`: the same path, the same file through a symlink or link, or a symlink aimed at it. */
@@ -415,6 +438,14 @@ export function build({ project = process.cwd(), spec: specPath, body: bodyPath,
   const presets = spec.html ?? {};
   const identity = { ...spec.identity, page: presets.page, breaks: presets.breaks, print: presets.print, printMode: presets.printMode };
   html = setIdentity(html, identity, { label: "spec.identity", warn });
+
+  // the artifact must pass the same structural rules `forge check` applies, before anything is written
+  const verdict = check(html);
+  if (verdict.failures.length) {
+    const detail = verdict.failures.map((failure) => (failure.line === null ? failure.message : failure.line + ": " + failure.message));
+    const shown = detail.slice(0, 5).join("; ") + (detail.length > 5 ? "; …" : "");
+    throw new Error("built artifact fails forge check (" + detail.length + " failure" + (detail.length === 1 ? "" : "s") + "): " + shown);
+  }
 
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, html, "utf8");
@@ -897,9 +928,9 @@ export function check(html) {
     else if (Number(found[1]) !== index + 1) fail(caption.line, expected + " expected, found Fig. " + found[1]);
   });
 
-  /* escape leftovers */
+  /* escape leftovers: markdown prose, not the escaped spec text of <title> and the header chrome */
   for (const text of doc.texts) {
-    if (inside(text.el, ["pre", "code"])) continue;
+    if (inside(text.el, ["pre", "code", "title", "header"])) continue;
     const found = /&lt;/i.exec(text.text);
     if (found) fail(doc.lineAt(text.start + found.index), "&lt; escape leftover in text (double-escaped markup)");
   }

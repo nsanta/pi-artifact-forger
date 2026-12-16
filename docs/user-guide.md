@@ -111,7 +111,8 @@ node <package>/scripts/forge.mjs components
   `a3-landscape`; `breaks`: `h2`; `print`: `brand` | `economy`; `printMode`:
   `as-is`), `diagrams` (`{id: mermaid source}`; each id a JS identifier such
   as `reviewFlow`, it becomes a key of `MERMAID_DIAGRAMS`), `extraScripts`
-  (pinned `<script src="https://…@version…"></script>` tags), `replaceStarter`
+  (pinned `<script src="https://…@version…"></script>` tags, optionally with
+  `integrity="sha384-…"` + `crossorigin="anonymous"`), `replaceStarter`
   (default `true` for every genre except `dashboard`) and `strip`
   (`{chart, mermaid}` overrides of the auto-detect: Chart.js stays when the
   content has a `<canvas>`, Mermaid when it has a `.diagram-stage` or
@@ -119,9 +120,14 @@ node <package>/scripts/forge.mjs components
 - `--body` is the artifact's content — the starter replacement for document
   genres, or a dashboard's `<main>` between the kept starter markers;
   `--authoring` is optional inline JS placed right before the Document Kit.
-  Every value is inserted literally, and content that would break the inline
-  script (`</script`, backticks or `${` in a diagram source, an unpinned
-  `extraScripts` entry) is rejected before anything is written.
+  Every value is inserted literally — spec text fields are HTML-escaped, so a
+  title, badge, subtitle or identity value can never inject markup — and
+  content that would break the inline script (`</script`, backticks or `${`
+  in a diagram source, an unpinned or malformed-`integrity` `extraScripts`
+  entry) is rejected before anything is written. The assembled artifact is
+  run through `check` first: a build whose output would fail it (a document
+  without `.doc-footer`, an inline `fetch(`, an off-sequence `Fig. N`, …)
+  exits 1 naming the failures and writes nothing.
 - The report is a few lines of plain text — written path and size, contract
   version, CDN tags kept/stripped, `bootstrapped`, the stale notice and one
   `warning:` per skipped region — never HTML.

@@ -119,7 +119,7 @@ In any pi session, in any project — the full phrase reference lives in the [us
 
 ## Design rules (summary)
 
-- Artifacts must work over `file://`: one HTML file, inline CSS/JS, pinned UMD CDNs (`lucide@0.460.0`, `chart.js@4.4.7`, `mermaid@11.4.1`), never `@latest`.
+- Artifacts must work over `file://`: one HTML file, inline CSS/JS, pinned UMD CDNs (`tailwindcss@3.4.17`, `lucide@0.460.0`, `chart.js@4.4.7`, `mermaid@11.4.1`), never `@latest`; the jsDelivr tags carry SRI hashes.
 - Markdown is the source of truth; artifacts are human-facing projections. Plan changes go into markdown first, then the artifact is regenerated — never the reverse.
 - Invented data is badged `Sample Data`; estimates are badged `Estimates`.
 - Diagram look: `classic` default, `handDrawn` (seeded) for explainers, `neo` for dashboards — same Mermaid source either way.

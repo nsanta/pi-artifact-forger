@@ -15,4 +15,5 @@
 set -euo pipefail
 
 npm ci --prefer-offline
+npm audit --audit-level=high
 npm test

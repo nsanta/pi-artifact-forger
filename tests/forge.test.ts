@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHART_TAG, END, KIT_END, KIT_START, MERMAID_TAG, START, build, check, setDiagrams } from "../scripts/forge.mjs";
+import { CHART_TAG, END, KIT_END, KIT_START, MERMAID_TAG, START, build, check, setDiagrams, setIdentity } from "../scripts/forge.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FORGE = resolve(ROOT, "scripts/forge.mjs");
@@ -45,6 +45,11 @@ const TINY_BODY = `
       <div class="doc-footer">Markdown remains the source of truth — this artifact is a projection for review.</div>
     </article>
   </div>`;
+/** A document-layout body around `inner` that satisfies `forge check` (`.doc-footer` present). */
+const docWrap = (inner = "") =>
+  '\n  <div class="doc"><article class="doc-body">' +
+  inner +
+  '</article><div class="doc-footer">Markdown remains the source of truth — this artifact is a projection for review.</div></div>';
 const KIT_BLOCK = TEMPLATE.slice(TEMPLATE.indexOf(KIT_START), TEMPLATE.indexOf(KIT_END) + KIT_END.length);
 /** The canonical template minus its kit block: the copy a kit-less project (v1, or a stripped kit) carries. */
 const NO_KIT = TEMPLATE.slice(0, TEMPLATE.indexOf(KIT_START)) + TEMPLATE.slice(TEMPLATE.indexOf(KIT_END) + KIT_END.length);
@@ -167,7 +172,7 @@ describe("forge build", () => {
     ]);
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(out).equals(readFileSync(resolve(ROOT, "examples/dataset-explorer-spend.html")))).toBe(true);
-    expect(result.stdout).toContain("wrote " + out + " (92480 bytes)");
+    expect(result.stdout).toContain("wrote " + out + " (92659 bytes)");
     expect(result.stdout).toContain("contract:artifact-forger v6");
     expect(result.stdout).toContain("chart.js@4.4.7 stripped · mermaid@11.4.1 stripped · lucide@0.460.0 kept");
     expect(result.stdout).toContain("bootstrapped");
@@ -175,13 +180,13 @@ describe("forge build", () => {
 
   it("detects the CDN tags the content needs and lets strip overrides flip the decision", () => {
     const cases: [string, object, string | undefined, boolean, boolean][] = [
-      ["<canvas> keeps Chart.js, strips Mermaid", {}, '<div class="doc"><canvas id="c"></canvas></div>', true, false],
-      ["a .diagram-stage keeps Mermaid, strips Chart.js", {}, '<div class="doc"><div class="diagram-stage"></div></div>', false, true],
-      ["a diagrams entry keeps Mermaid, strips Chart.js", { diagrams: { flow: "flowchart LR\n  A --> B" } }, '<div class="doc"></div>', false, true],
+      ["<canvas> keeps Chart.js, strips Mermaid", {}, docWrap('<canvas id="c"></canvas>'), true, false],
+      ["a .diagram-stage keeps Mermaid, strips Chart.js", {}, docWrap('<div class="diagram-stage"></div>'), false, true],
+      ["a diagrams entry keeps Mermaid, strips Chart.js", { diagrams: { flow: "flowchart LR\n  A --> B" } }, docWrap("<p>Body.</p>"), false, true],
       ["a plain body strips both", {}, TINY_BODY, false, false],
       ["strip.chart keeps what the body does not use", { strip: { chart: true } }, TINY_BODY, true, false],
-      ["strip.mermaid strips what the body uses", { strip: { mermaid: false } }, '<div class="doc"><div class="diagram-stage"></div></div>', false, false],
-      ["strip flips both", { strip: { chart: true, mermaid: false } }, '<div class="doc"><div class="diagram-stage"></div><canvas></canvas></div>', true, false],
+      ["strip.mermaid strips what the body uses", { strip: { mermaid: false } }, docWrap('<div class="diagram-stage"></div>'), false, false],
+      ["strip flips both", { strip: { chart: true, mermaid: false } }, docWrap('<div class="diagram-stage"></div><canvas></canvas>'), true, false],
     ];
     for (const [name, overrides, body, chart, mermaid] of cases) {
       const { html, result } = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, ...overrides }, body));
@@ -216,13 +221,13 @@ describe("forge build", () => {
     expect(first.result.stdout).toContain("bootstrapped");
 
     // an existing copy with a sentinel comment stays byte-identical, and the artifact carries the sentinel
-    const withSentinel = "<!-- sentinel -->\n" + TEMPLATE;
+    const withSentinel = TEMPLATE.replace("<!DOCTYPE html>", "<!DOCTYPE html>\n<!-- sentinel -->");
     writeFileSync(projectTemplate, withSentinel);
     const again = buildIn(projectDir, p, join(p.dir, "out2.html"));
     expect(again.result.status, again.result.stderr).toBe(0);
     expect(again.result.stdout).not.toContain("bootstrapped");
     expect(read(projectTemplate)).toBe(withSentinel);
-    expect(again.html!.startsWith("<!-- sentinel -->\n<!DOCTYPE html>")).toBe(true);
+    expect(again.html!.startsWith("<!DOCTYPE html>\n<!-- sentinel -->")).toBe(true);
 
     // --out aimed at the project template: refused, directly and through a symlink
     const listing = readdirSync(join(projectDir, "artifacts")).sort();
@@ -307,18 +312,26 @@ describe("forge build", () => {
     }
   });
 
-  it("warns and skips missing metadata regions on a stale base, but fails on missing content regions", () => {
+  it("tolerates missing metadata regions on a stale base with a warning, but the check gate refuses the meta-less artifact", () => {
     const preV4 = TEMPLATE.replace(IDENTITY_PLACEHOLDER + "\n", "").replace('<html lang="en"', "<html>");
     const p = project({ ...BASE_SPEC, html: { page: "a4-landscape" } }, TINY_BODY);
     const staleDir = staleProject(preV4, 3);
     const out = join(p.dir, "warned.html");
+    // setIdentity tolerates the gap with a warning for a direct caller
+    const warnings: string[] = [];
+    const tolerant = setIdentity(preV4, { date: "2026-11-25", page: "a4-landscape" }, { label: "spec.identity", warn: (message: string) => warnings.push(message) });
+    expect(warnings).toEqual([
+      "identity meta placeholders not found — identity metas skipped",
+      '<html lang="en" not found — print presets skipped',
+    ]);
+    expect(tolerant).not.toContain('name="artifact-date"');
+    // through the CLI the artifact has no artifact-date meta, so the check gate refuses to write it
     const stale = buildIn(staleDir, p, out);
-    expect(stale.result.status, stale.result.stderr).toBe(0);
-    expect(reportLines(stale.result.stdout)).toContain(STALE_NOTICE);
-    expect(stale.result.stdout).toContain("warning: identity meta placeholders not found");
-    expect(stale.result.stdout).toContain('warning: <html lang="en" not found');
-    expect(stale.result.stdout.match(/warning:/g)).toHaveLength(2);
-    expect(stale.html).not.toContain('name="artifact-date"');
+    expect(stale.result.status).toBe(1);
+    expect(stale.result.stdout).toBe("");
+    expect(stale.result.stderr).toContain("built artifact fails forge check");
+    expect(stale.result.stderr).toContain("artifact-date meta missing");
+    expect(existsSync(out)).toBe(false);
     expect(read(join(staleDir, "artifacts", "_template.html"))).toBe(lowered(preV4, 3));
 
     // the same gaps on a current base are errors
@@ -346,16 +359,84 @@ describe("forge build", () => {
 
   it("inserts every value literally — `$&`, `$'` and `$1` never act as replacement patterns", () => {
     const title = "Cost $1M — $& check $' now $$";
+    // text splices are HTML-escaped: `&` becomes `&amp;` in the markup and reads back as `&`
+    const escaped = "Cost $1M — $&amp; check $' now $$";
     const p = project({ ...BASE_SPEC, title, diagrams: { flow: "flowchart LR\n  A[$& cost $1] --> B[x]" } }, TINY_BODY);
     const { html, result } = buildIn(join(p.dir, "proj"), p);
     expect(result.status, result.stderr).toBe(0);
-    expect(html).toContain("<title>" + title + "</title>");
-    expect(html).toContain('<h1 class="text-base font-semibold tracking-tight truncate">' + title + "</h1>");
+    expect(html).toContain("<title>" + escaped + "</title>");
+    expect(html).toContain('<h1 class="text-base font-semibold tracking-tight truncate">' + escaped + "</h1>");
     expect(html).toContain("      flow: `\nflowchart LR\n  A[$& cost $1] --> B[x]\n      `");
     // the default output name follows the title's kebab case, inside the project's artifacts/
     const defaulted = build({ project: p.dir, spec: p.spec, body: p.body });
     expect(defaulted.out).toBe(join(p.dir, "artifacts", "cost-1m-check-now.html"));
-    expect(read(defaulted.out)).toContain("<title>" + title + "</title>");
+    expect(read(defaulted.out)).toContain("<title>" + escaped + "</title>");
+  });
+
+  it("escapes spec text and attribute values — fields are data, never markup", () => {
+    const p = project(
+      {
+        ...BASE_SPEC,
+        title: 'Report </title><script>alert(1)</script> & "quoted" < 5',
+        badge: 'Badge </span><img src=x onerror=alert(1)>',
+        subtitle: "Team <b>bold</b> & 100%",
+        identity: { date: "2026-11-25", version: 'v1"><script>alert(2)</script>', status: "<i>draft</i>", source: 'a&b "q" <tag>' },
+      },
+      TINY_BODY
+    );
+    const { html, result } = buildIn(join(p.dir, "proj"), p);
+    expect(result.status, result.stderr).toBe(0);
+    expect(html).toContain('<title>Report &lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt; &amp; "quoted" &lt; 5</title>');
+    expect(html).toContain('>Badge &lt;/span&gt;&lt;img src=x onerror=alert(1)&gt;<');
+    expect(html).toContain('>Team &lt;b&gt;bold&lt;/b&gt; &amp; 100%</p>');
+    expect(html).toContain('<meta name="artifact-version" content="v1&quot;&gt;&lt;script&gt;alert(2)&lt;/script&gt;" />');
+    expect(html).toContain('<meta name="artifact-status" content="&lt;i&gt;draft&lt;/i&gt;" />');
+    expect(html).toContain('<meta name="artifact-source" content="a&amp;b &quot;q&quot; &lt;tag&gt;" />');
+    expect(html).not.toContain("<script>alert");
+    expect(html).not.toContain("<img src=x onerror");
+    expect(html).not.toContain("<b>bold</b>");
+    expect(html).not.toContain("<i>draft</i>");
+    // the escaped artifact passes forge check: the &lt; texts sit in <title>/<header>, never prose
+    expect(check(html).failures).toEqual([]);
+  });
+
+  it("refuses to write an artifact forge check rejects, naming the failures", () => {
+    const cases: [string, object, string, RegExp][] = [
+      ["a document without .doc-footer", {}, '<div class="doc"><article class="doc-body"><p>Body.</p></article></div>', /doc-footer missing/],
+      ["an inline script calling fetch(", {}, TINY_BODY.replace("</article>", "<script>fetch('/x')</script></article>"), /fetch\(/],
+      ["a figure caption with the wrong number", {}, docWrap('<figure class="doc-figure"><figcaption>Fig. 2 — wrong</figcaption></figure>'), /Fig\. 1 expected/],
+      ["an @latest CDN pin in the body", { extraScripts: ['<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>'] }, TINY_BODY.replace("<p>Body.</p>", "<p>v three@latest</p>"), /@latest/],
+    ];
+    for (const [name, overrides, body, expected] of cases) {
+      const never = join(tmp(), "never.html");
+      const { result, out } = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, ...overrides }, body), never);
+      expect(result.status, name).toBe(1);
+      expect(result.stderr, name).toContain("built artifact fails forge check");
+      expect(result.stderr, name).toMatch(expected);
+      expect(existsSync(out), name).toBe(false);
+    }
+  });
+
+  it("accepts SRI attributes on extraScripts and rejects a malformed hash or a non-CORS pairing", () => {
+    const sri =
+      '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" integrity="sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C" crossorigin="anonymous"></script>';
+    const built = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, extraScripts: [sri] }, TINY_BODY));
+    expect(built.result.status, built.result.stderr).toBe(0);
+    expect(built.html).toContain(sri);
+    const cases: [string, string, RegExp][] = [
+      ["a malformed hash", sri.replace(/sha384-[^"]+/, "sha384-not base64!"), /integrity must be an SRI hash/],
+      ["integrity without crossorigin", sri.replace(' crossorigin="anonymous"', ""), /integrity requires crossorigin="anonymous"/],
+      ["use-credentials", sri.replace('crossorigin="anonymous"', 'crossorigin="use-credentials"'), /crossorigin must be "anonymous"/],
+      ["an unknown attribute", sri.replace('crossorigin="anonymous"', 'crossorigin="anonymous" defer'), /unexpected attributes/],
+    ];
+    for (const [name, tag, expected] of cases) {
+      const never = join(tmp(), "never.html");
+      const { result, out } = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, extraScripts: [tag] }, TINY_BODY), never);
+      expect(result.status, name).toBe(1);
+      expect(result.stderr, name).toContain("extraScripts[0]: ");
+      expect(result.stderr, name).toMatch(expected);
+      expect(existsSync(out), name).toBe(false);
+    }
   });
 
   it("requires a diagram id to be a JS identifier — an unquoted `review-process` key was a SyntaxError that killed the shared script while check printed ok", () => {
@@ -600,7 +681,7 @@ describe("forge check", () => {
       ["footer element removed", (h) => h.replace(/<div class="doc-footer">[^<]*<\/div>/, ""), /doc-footer missing/],
       ["missing doctype", (h) => h.replace("<!DOCTYPE html>", ""), /missing <!DOCTYPE html>/, true],
       ["escape leftovers", (h) => h.replace('<article class="doc-body">', '<article class="doc-body"><p>a &lt; b and a \\_ b</p>'), /&lt;/],
-      ["module script", (h) => h.replace('<script src="https://cdn.tailwindcss.com"></script>', '<script type="module">export default 1</script>'), /import\/export/],
+      ["module script", (h) => h.replace('<script src="https://cdn.tailwindcss.com/3.4.17"></script>', '<script type="module">export default 1</script>'), /import\/export/],
     ];
     for (const [name, mutate, term, unlined] of cases) {
       const file = join(tmp(), "copy.html");
@@ -636,20 +717,17 @@ describe("forge check", () => {
 
   it("gives an artifact with omitted end tags the same verdict as its well-formed twin", () => {
     const body =
-      '<div class="doc"><article class="doc-body"><h2>Scope</h2><p>Prose with a &lt; leftover</p><ul><li>one</li><li>two</li></ul>' +
+      '<div class="doc"><article class="doc-body"><h2>Scope</h2><p>Prose with a leftover</p><ul><li>one</li><li>two</li></ul>' +
       '<figure class="doc-figure"><figcaption>Fig. 1 — the pipeline</figcaption></figure>' +
       '<pre class="doc-code"><code>a &lt; b</code></pre>' +
       '<div class="doc-footer">Markdown remains the source of truth — this artifact is a projection for review.</div></article></div>';
     const sloppy = body.replace("</p><ul>", "<ul>").replace("</li><li>", "<li>").replace("</li></ul>", "</ul>");
-    const tidy = check(doc(body));
-    expect(tidy.contract).toBe("v4");
-    expect(tidy.failures).toHaveLength(1);
-    expect(tidy.failures[0].message).toContain("&lt;");
-    expect(check(doc(sloppy)).failures).toEqual(tidy.failures);
-    // the same through built artifacts: footer found, figure numbered, the <pre> accepted
+    expect(check(doc(body)).failures).toEqual([]);
+    expect(check(doc(sloppy)).failures).toEqual([]);
+    // the same through built artifacts: footer found, figure numbered, the <pre> accepted, omitted end tags tolerated
     const verdicts = [body, sloppy].map((content) => check(buildIn(join(tmp(), "proj"), project(BASE_SPEC, "\n  " + content + "\n")).html!).failures);
+    expect(verdicts[0]).toEqual([]);
     expect(verdicts[1]).toEqual(verdicts[0]);
-    expect(verdicts[0].map((failure: Failure) => failure.message)).toEqual(tidy.failures.map((failure: Failure) => failure.message));
   });
 
   it("reads inline JS as JS: statements fail, the same words inside longer tokens or comments pass", () => {
