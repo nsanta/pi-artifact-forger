@@ -10,6 +10,11 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SERVER = resolve(ROOT, "factory/bin/dashboard.ts");
 
+// factory/bin/*.ts are run by Node directly (type stripping, unflagged since
+// Node 22.18); skip these CLI tests on older Node versions.
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+const CAN_RUN_TS = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 18);
+
 type Answer = { status: number; type: string; body: string };
 
 function get(port: number, path: string, host = `127.0.0.1:${port}`): Promise<Answer> {
@@ -24,7 +29,7 @@ function get(port: number, path: string, host = `127.0.0.1:${port}`): Promise<An
   });
 }
 
-describe("factory dashboard server", () => {
+describe.skipIf(!CAN_RUN_TS)("factory dashboard server", () => {
   it("serves the bundle, assets and listings over loopback, guards paths and rejects non-loopback Host headers", async () => {
     // factory/jobs/ is gitignored, so CI has none: create a throwaway job for the listings.
     const jobId = `000-vitest-${process.pid}`;

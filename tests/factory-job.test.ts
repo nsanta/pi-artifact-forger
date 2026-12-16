@@ -7,9 +7,14 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const JOB = resolve(ROOT, "factory/bin/job.ts");
+
+// factory/bin/*.ts are run by Node directly (type stripping, unflagged since
+// Node 22.18); skip these CLI tests on older Node versions.
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+const CAN_RUN_TS = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 18);
 const run = (args: string[]) => spawnSync(process.execPath, [JOB, ...args], { cwd: ROOT, encoding: "utf8", timeout: 20_000 });
 
-describe("factory job CLI (offline)", () => {
+describe.skipIf(!CAN_RUN_TS)("factory job CLI (offline)", () => {
   it("prints the writer/usage contract and exits 0 when called with no arguments", () => {
     const r = run([]);
     expect(r.status).toBe(0);
