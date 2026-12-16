@@ -65,11 +65,38 @@ describe("document kit contract", () => {
   const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 
   it("marks the contract version and delimits both layout blocks exactly once", () => {
-    expect(count(template, "contract:artifact-forger v6")).toBe(1);
+    expect(count(template, "contract:artifact-forger v7")).toBe(1);
     expect(count(template, "<!-- GENRE:DASHBOARD STARTER -->")).toBe(1);
     expect(count(template, "<!-- /GENRE:DASHBOARD STARTER -->")).toBe(1);
     expect(count(template, "<!-- GENRE:DOCUMENT KIT -->")).toBe(1);
     expect(count(template, "<!-- /GENRE:DOCUMENT KIT -->")).toBe(1);
+  });
+
+  it("ships the contract v7 Content-Security-Policy meta in the head", () => {
+    const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)" \/>/.exec(template);
+    expect(meta, "CSP meta").toBeTruthy();
+    const policy = new Map(
+      meta![1]
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const [name, ...sources] = part.split(/\s+/);
+          return [name, sources.join(" ")];
+        })
+    );
+    expect(policy.get("default-src")).toBe("'none'");
+    expect(policy.get("base-uri")).toBe("'none'");
+    expect(policy.get("connect-src")).toBe("'none'");
+    expect(policy.get("frame-src")).toBe("'none'");
+    expect(policy.get("object-src")).toBe("'none'");
+    expect(policy.get("form-action")).toBe("'none'");
+    expect(policy.get("worker-src")).toBe("blob:");
+    expect(policy.get("script-src")).toContain("https://cdn.jsdelivr.net");
+    expect(policy.get("script-src")).toContain("'unsafe-eval'"); // sandboxed playground blob worker only
+    const head = template.slice(0, template.indexOf("</head>"));
+    expect(head.indexOf("Content-Security-Policy")).toBeLessThan(head.indexOf("cdn.tailwindcss.com"));
+    expect(head.indexOf("Content-Security-Policy")).toBeLessThan(head.indexOf("fonts.googleapis.com"));
   });
 
   it("keeps the kit self-inert: .doc-scoped CSS and DOM-guarded JS", () => {

@@ -5,7 +5,8 @@
 // strip unused CDN scripts, honor honesty badges. Regenerate with: npm run make-examples
 // The assembler (setHeader, docRegion, setDiagrams, …) lives in scripts/forge.mjs;
 // this file keeps the example definitions, their covers and the gallery.
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -21,6 +22,17 @@ import {
   injectExtraScripts,
   injectAuthoringJs,
 } from "./forge.mjs";
+import { writeFileAtomic } from "./lib/atomic.mjs";
+
+const USAGE = "usage: node scripts/make-examples.mjs [--with-geo] [--check]";
+const ARGS = process.argv.slice(2);
+const UNKNOWN_ARG = ARGS.find((arg) => arg !== "--with-geo" && arg !== "--check");
+if (UNKNOWN_ARG !== undefined) {
+  console.error("make-examples: unknown argument " + UNKNOWN_ARG + "\n" + USAGE);
+  process.exit(2);
+}
+const WITH_GEO = ARGS.includes("--with-geo");
+const CHECK_ONLY = ARGS.includes("--check");
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TEMPLATE = readFileSync(resolve(ROOT, "resources/artifact-forger/_template.html"), "utf8");
@@ -855,21 +867,33 @@ makeDoc("design-slider-onboarding.html", {
 /* 15. Report — world presence (geo-stage, embedded 110m TopoJSON)     */
 /* ------------------------------------------------------------------ */
 
-async function fetchGeo() {
-  const cacheDir = resolve(OUT_DIR, ".geo-cache");
-  const cacheFile = resolve(cacheDir, "countries-110m.json");
-  mkdirSync(cacheDir, { recursive: true });
-  if (existsSync(cacheFile)) return readFileSync(cacheFile, "utf8");
-  const url = "https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json";
-  console.log("fetching world-atlas 110m (first run only, cached afterwards)…");
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("geo: cannot download " + url + " (" + res.status + ") — offline? Place the JSON manually at " + cacheFile);
-  const json = await res.text();
-  writeFileSync(cacheFile, json);
+// Pinned world-atlas@2.0.2/countries-110m.json: both the cache and the download are hash-verified.
+const GEO_SHA256 = "2516c915867c7baf18ddec727aec46c315541a07cfb3d79a6559b05d5e94eee8";
+function verifyGeo(json, source) {
+  const digest = createHash("sha256").update(json).digest("hex");
+  if (digest !== GEO_SHA256) {
+    throw new Error("geo: " + source + " sha256 mismatch (expected " + GEO_SHA256 + ", got " + digest + ") — refusing unverified data");
+  }
   return json;
 }
 
-if (process.argv.includes("--with-geo")) {
+async function fetchGeo() {
+  const cacheDir = resolve(OUT_DIR, ".geo-cache");
+  const cacheFile = resolve(cacheDir, "countries-110m.json");
+  if (existsSync(cacheFile)) return verifyGeo(readFileSync(cacheFile, "utf8"), cacheFile);
+  const url = "https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json";
+  console.log("fetching world-atlas 110m (" + (CHECK_ONLY ? "not cached: read-only, not written" : "first run only, cached afterwards") + ")…");
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("geo: cannot download " + url + " (" + res.status + ") — offline? Place the JSON manually at " + cacheFile);
+  const json = verifyGeo(await res.text(), url);
+  if (!CHECK_ONLY) {
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileAtomic(cacheFile, json, "utf8");
+  }
+  return json;
+}
+
+if (WITH_GEO) {
   const geoJson = await fetchGeo();
   /* JSON safety for inline <script>: neutralize closing-tag sequences */
   const geoSafe = geoJson.replace(/<\//g, "<\\/");
@@ -1052,18 +1076,14 @@ examples["index.html"] = makeIndex();
 
 /* ------------------------------------------------------------------ */
 
-mkdirSync(OUT_DIR, { recursive: true });
-let count = 0;
+const outputs = {};
 const META_BY_FILE = Object.fromEntries(EXAMPLE_META.map((m) => [m.file, m]));
 for (const [name, html] of Object.entries(examples)) {
-  const out = name === "index.html" ? html : setIdentity(html, IDENTITY[name], { label: name, cover: coverFor(name, META_BY_FILE[name]) });
-  writeFileSync(resolve(OUT_DIR, name), out);
-  console.log("wrote", name, "(" + out.length + " bytes)");
-  count++;
+  outputs[name] = name === "index.html" ? html : setIdentity(html, IDENTITY[name], { label: name, cover: coverFor(name, META_BY_FILE[name]) });
 }
 
 /* index must link every example */
-const indexHtml = readFileSync(resolve(OUT_DIR, "index.html"), "utf8");
+const indexHtml = outputs["index.html"];
 for (const m of EXAMPLE_META) {
   if (!indexHtml.includes('href="' + m.file + '"')) throw new Error("index.html: missing link to " + m.file);
 }
@@ -1071,7 +1091,7 @@ for (const m of EXAMPLE_META) {
 /* content contracts per example */
 let validated = 0;
 for (const m of EXAMPLE_META) {
-  const html = readFileSync(resolve(OUT_DIR, m.file), "utf8");
+  const html = outputs[m.file];
   const isDoc = m.file !== "dashboard-quarterly-spend.html";
   if (isDoc && !html.includes(FOOTER_NOTE)) throw new Error(m.file + ": missing source-of-truth footer");
   if (isDoc && html.includes(START)) throw new Error(m.file + ": dashboard starter not replaced");
@@ -1082,4 +1102,43 @@ for (const m of EXAMPLE_META) {
   validated++;
 }
 console.log("validated index links + content contracts (" + validated + " examples)");
-console.log("done:", count, "files written");
+
+if (CHECK_ONLY) {
+  const stale = [];
+  for (const [name, out] of Object.entries(outputs)) {
+    const file = resolve(OUT_DIR, name);
+    let current = null;
+    try {
+      current = readFileSync(file, "utf8");
+    } catch {
+      /* missing */
+    }
+    if (current === out) continue;
+    stale.push(name);
+    console.log((current === null ? "missing " : "stale ") + name);
+  }
+  const known = new Set(Object.keys(outputs));
+  if (existsSync(OUT_DIR)) {
+    for (const file of readdirSync(OUT_DIR).filter((f) => f.endsWith(".html")).sort()) {
+      if (!known.has(file)) {
+        stale.push(file);
+        console.log("stale " + file + " (not generated by this run)");
+      }
+    }
+  }
+  if (stale.length) {
+    console.log(stale.length + " example file(s) stale — run npm run make-examples" + (WITH_GEO ? " -- --with-geo" : " -- --with-geo (and commit all examples)"));
+    process.exitCode = 1;
+  } else {
+    console.log("up to date:", Object.keys(outputs).length, "files");
+  }
+} else {
+  mkdirSync(OUT_DIR, { recursive: true });
+  let count = 0;
+  for (const [name, out] of Object.entries(outputs)) {
+    writeFileAtomic(resolve(OUT_DIR, name), out, "utf8");
+    console.log("wrote", name, "(" + out.length + " bytes)");
+    count++;
+  }
+  console.log("done:", count, "files written");
+}

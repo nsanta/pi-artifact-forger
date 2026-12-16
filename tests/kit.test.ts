@@ -137,7 +137,7 @@ describe("document kit behavior", () => {
     expect(input).toBeTruthy();
     (input as HTMLInputElement).value = "beta";
     input!.dispatchEvent(new Event("input", { bubbles: true }));
-    const visible = [...document.querySelectorAll("#tf tbody tr")].filter((tr) => tr.style.display !== "none");
+    const visible = [...document.querySelectorAll("#tf tbody tr")].filter((tr) => (tr as HTMLElement).style.display !== "none");
     expect(visible).toHaveLength(1);
     expect(visible[0].textContent).toContain("beta");
   });
@@ -202,5 +202,36 @@ describe("document kit behavior", () => {
     run();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('doc-cover version ("1.1") disagrees with .spec-meta ("1.2")'));
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("document kit rendering safety (v7)", () => {
+  it("builds every dynamic UI region with DOM text nodes, never innerHTML", () => {
+    const source = readFileSync(resolve(ROOT, "resources/artifact-forger/_document-kit.html"), "utf8");
+    expect(source).not.toMatch(/\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(/);
+  });
+
+  it("renders heading, code name and table header text literally — markup stays text", () => {
+    document.body.innerHTML = `
+      <div class="doc">
+        <nav class="doc-toc"></nav>
+        <article class="doc-body">
+          <h2 id="h">Title &lt;img src="x" onerror="window.pwned=1"&gt;</h2>
+          <p>Section text</p>
+          <pre class="doc-code" data-name="x &lt;img src=y onerror=1&gt;"><code>const a = 1;</code></pre>
+          <table class="doc-table" data-dataset>
+            <thead><tr><th>Col &lt;img src=z onerror=1&gt;</th><th class="num">N</th></tr></thead>
+            <tbody><tr><td>a</td><td>1</td></tr></tbody>
+          </table>
+        </article>
+        <div class="doc-footer">footer</div>
+      </div>`;
+    run();
+    expect(document.querySelectorAll(".doc-toc img, .code-bar img, .col-menu img, .doc-body img").length).toBe(0);
+    expect(document.querySelector(".doc-toc a")!.textContent).toContain('<img src="x"');
+    expect(document.querySelector(".code-name")!.textContent).toContain("<img src=y");
+    const label = document.querySelector(".col-menu label")!;
+    expect(label.textContent).toContain("Col <img src=z");
+    expect(label.querySelectorAll("img").length).toBe(0);
   });
 });

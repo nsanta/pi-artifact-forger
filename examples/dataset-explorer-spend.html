@@ -1,9 +1,15 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
 <head>
-  <!-- contract:artifact-forger v6 -->
+  <!-- contract:artifact-forger v7 -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Contract v7: single-file artifacts never reach the network. The policy
+       pins the only remote origins the template needs (fonts, SRI-pinned
+       jsDelivr libraries, Tailwind Play) and denies connect, frames, forms,
+       objects and remote media; 'unsafe-eval' stays for the code playground
+       worker only (the blob worker inherits this policy). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data: blob:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net https://cdn.tailwindcss.com; worker-src blob:; connect-src 'none'; frame-src 'none'; object-src 'none'" />
   <title>Cloud Spend — Dataset Explorer</title>
 
   <!-- Version identity (PRINT-MODE v4). The agent fills these per artifact:
@@ -1238,18 +1244,28 @@ var usedIds = {};
 var headings = Array.prototype.slice.call(document.querySelectorAll('.doc-body h2, .doc-body h3'));
 var tocNav = document.querySelector('.doc-toc');
 if (tocNav && headings.length) {
-var tocHtml = '<span class="toc-title">Contents</span><ol>';
-var openSub = false;
+var tocTitle = document.createElement('span');
+tocTitle.className = 'toc-title';
+tocTitle.textContent = 'Contents';
+var tocList = document.createElement('ol');
+var tocSub = null;
 headings.forEach(function (h) {
 if (!h.id) h.id = slugify(h.textContent, usedIds);
+var container = tocList;
 if (h.tagName === 'H3') {
-if (!openSub) { tocHtml += '<ol>'; openSub = true; }
-} else if (openSub) { tocHtml += '</ol>'; openSub = false; }
-tocHtml += '<li><a href="#' + h.id + '">' + h.textContent + '</a></li>';
+if (!tocSub) { tocSub = document.createElement('ol'); tocList.appendChild(tocSub); }
+container = tocSub;
+} else if (tocSub) { tocSub = null; }
+var li = document.createElement('li');
+var a = document.createElement('a');
+a.setAttribute('href', '#' + h.id);
+a.textContent = h.textContent;
+li.appendChild(a);
+container.appendChild(li);
 });
-if (openSub) tocHtml += '</ol>';
-tocHtml += '</ol>';
-tocNav.innerHTML = tocHtml;
+tocNav.textContent = '';
+tocNav.appendChild(tocTitle);
+tocNav.appendChild(tocList);
 if (headings.length >= 4 && doc.querySelector('.doc-cover')) tocNav.setAttribute('data-toc-print', 'on');
 }
 if ('IntersectionObserver' in window && tocNav) {
@@ -1388,21 +1404,34 @@ overlay.className = 'doc-search';
 overlay.setAttribute('role', 'dialog');
 overlay.setAttribute('aria-modal', 'true');
 overlay.setAttribute('aria-label', 'Search document');
-overlay.innerHTML = '<div class="search-backdrop"></div>' +
-'<div class="search-panel">' +
-'<input class="search-input" type="text" placeholder="Search\u2026 (Esc to close)" aria-label="Search document">' +
-'<ol class="search-results"></ol>' +
-'</div>';
+const backdrop = document.createElement('div');
+backdrop.className = 'search-backdrop';
+const panel = document.createElement('div');
+panel.className = 'search-panel';
+const input = document.createElement('input');
+input.className = 'search-input';
+input.type = 'text';
+input.placeholder = 'Search\u2026 (Esc to close)';
+input.setAttribute('aria-label', 'Search document');
+const results = document.createElement('ol');
+results.className = 'search-results';
+panel.appendChild(input);
+panel.appendChild(results);
+overlay.appendChild(backdrop);
+overlay.appendChild(panel);
 doc.appendChild(overlay);
-const input = overlay.querySelector('.search-input');
-const results = overlay.querySelector('.search-results');
-const backdrop = overlay.querySelector('.search-backdrop');
 function renderResults(q) {
 const ql = q.trim().toLowerCase();
-results.innerHTML = '';
+results.textContent = '';
 selectedIdx = 0;
+function emptyMessage(text) {
+const li = document.createElement('li');
+li.className = 'search-empty';
+li.textContent = text;
+results.appendChild(li);
+}
 if (!ql) {
-results.innerHTML = '<li class="search-empty">Type to search headings and sections.</li>';
+emptyMessage('Type to search headings and sections.');
 return;
 }
 const headingHits = [], sectionHits = [];
@@ -1412,14 +1441,18 @@ else if (entry.section.toLowerCase().includes(ql)) sectionHits.push(entry);
 });
 const hits = headingHits.concat(sectionHits).slice(0, 20);
 if (!hits.length) {
-results.innerHTML = '<li class="search-empty">No matches.</li>';
+emptyMessage('No matches.');
 return;
 }
 hits.forEach(function (entry, i) {
 const li = document.createElement('li');
 const a = document.createElement('a');
 a.href = '#' + entry.id;
-a.innerHTML = entry.heading + '<span class="snippet">' + entry.section.slice(0, 120) + '</span>';
+a.textContent = entry.heading;
+const snippet = document.createElement('span');
+snippet.className = 'snippet';
+snippet.textContent = entry.section.slice(0, 120);
+a.appendChild(snippet);
 if (i === 0) a.classList.add('selected');
 li.appendChild(a);
 results.appendChild(li);
@@ -1630,7 +1663,13 @@ const summary = document.createElement('summary');
 summary.textContent = 'Data table';
 const dt = document.createElement('table'); dt.className = 'doc-table';
 const thead = document.createElement('thead');
-thead.innerHTML = '<tr><th>Region / point</th><th>Value</th></tr>';
+const headRow = document.createElement('tr');
+['Region / point', 'Value'].forEach(function (label) {
+const th = document.createElement('th');
+th.textContent = label;
+headRow.appendChild(th);
+});
+thead.appendChild(headRow);
 const tbody = document.createElement('tbody');
 tableRows.forEach(function (row) {
 const tr = document.createElement('tr');
@@ -1647,8 +1686,15 @@ doc.querySelectorAll('pre.doc-code').forEach(function (pre) {
 const bar = document.createElement('div');
 bar.className = 'code-bar';
 const name = pre.getAttribute('data-name') || '';
-bar.innerHTML = '<span class="code-name">' + name + '</span>' +
-'<button class="code-copy" type="button">Copy</button>';
+const nameEl = document.createElement('span');
+nameEl.className = 'code-name';
+nameEl.textContent = name;
+const copyBtn = document.createElement('button');
+copyBtn.className = 'code-copy';
+copyBtn.type = 'button';
+copyBtn.textContent = 'Copy';
+bar.appendChild(nameEl);
+bar.appendChild(copyBtn);
 pre.parentNode.insertBefore(bar, pre);
 bar.querySelector('.code-copy').addEventListener('click', function () {
 navigator.clipboard.writeText(pre.textContent).then(function () {
@@ -1701,13 +1747,55 @@ let current = sim.initial;
 const log = [];
 function render() {
 const valid = sim.transitions.filter(function (t) { return t.from === current; });
-const label = sim.states && sim.states[current] ? '<span style="color:var(--text-muted)">' + sim.states[current] + '</span>' : '';
-el.innerHTML = '<div class="sm-state-row"><span style="color:var(--text-muted)">State</span>' +
-'<span class="sm-current">' + current + '</span>' + label + '</div>' +
-'<div class="sm-events">' + (valid.length
-? valid.map(function (t) { return '<button class="btn" data-ev="' + t.event + '">' + t.event + '</button>'; }).join('')
-: '<span style="color:var(--text-muted)">no events from this state</span>') + '</div>' +
-'<div class="sm-log">' + (log.length ? log.map(function (l) { return '<div>' + l + '</div>'; }).join('') : '<div>no transitions yet</div>') + '</div>';
+const row = document.createElement('div');
+row.className = 'sm-state-row';
+const stateLabel = document.createElement('span');
+stateLabel.style.color = 'var(--text-muted)';
+stateLabel.textContent = 'State';
+const currentEl = document.createElement('span');
+currentEl.className = 'sm-current';
+currentEl.textContent = current;
+row.appendChild(stateLabel);
+row.appendChild(currentEl);
+if (sim.states && sim.states[current]) {
+const stateName = document.createElement('span');
+stateName.style.color = 'var(--text-muted)';
+stateName.textContent = sim.states[current];
+row.appendChild(stateName);
+}
+const events = document.createElement('div');
+events.className = 'sm-events';
+if (valid.length) {
+valid.forEach(function (t) {
+const b = document.createElement('button');
+b.className = 'btn';
+b.setAttribute('data-ev', t.event);
+b.textContent = t.event;
+events.appendChild(b);
+});
+} else {
+const none = document.createElement('span');
+none.style.color = 'var(--text-muted)';
+none.textContent = 'no events from this state';
+events.appendChild(none);
+}
+const logBox = document.createElement('div');
+logBox.className = 'sm-log';
+if (log.length) {
+log.forEach(function (l) {
+const entry = document.createElement('div');
+entry.textContent = l;
+logBox.appendChild(entry);
+});
+} else {
+const entry = document.createElement('div');
+entry.textContent = 'no transitions yet';
+logBox.appendChild(entry);
+}
+el.textContent = '';
+el.appendChild(row);
+el.appendChild(events);
+el.appendChild(logBox);
 el.querySelectorAll('button[data-ev]').forEach(function (b) {
 b.addEventListener('click', function () {
 const t = sim.transitions.find(function (x) { return x.from === current && x.event === b.getAttribute('data-ev'); });
@@ -1723,7 +1811,11 @@ render();
 });
 doc.querySelectorAll('.graph-stage').forEach(function (el) {
 if (typeof cytoscape === 'undefined') {
-el.innerHTML = '<p class="graph-fallback">Graph library not loaded in this artifact.</p>';
+el.textContent = '';
+const fallback = document.createElement('p');
+fallback.className = 'graph-fallback';
+fallback.textContent = 'Graph library not loaded in this artifact.';
+el.appendChild(fallback);
 return;
 }
 const def = (typeof GRAPHS !== 'undefined' && GRAPHS) ? GRAPHS[el.getAttribute('data-graph')] : null;
@@ -1920,9 +2012,19 @@ const ths = table.querySelectorAll('thead th');
 if (!ths.length) return;
 const menu = document.createElement('details');
 menu.className = 'col-menu';
-menu.innerHTML = '<summary>Columns</summary>' + [...ths].map(function (th, i) {
-return '<label><input type="checkbox" checked data-col="' + i + '"> ' + th.textContent.trim() + '</label>';
-}).join('');
+const menuSummary = document.createElement('summary');
+menuSummary.textContent = 'Columns';
+menu.appendChild(menuSummary);
+[...ths].forEach(function (th, i) {
+const label = document.createElement('label');
+const box = document.createElement('input');
+box.type = 'checkbox';
+box.checked = true;
+box.setAttribute('data-col', i);
+label.appendChild(box);
+label.appendChild(document.createTextNode(' ' + th.textContent.trim()));
+menu.appendChild(label);
+});
 table.parentNode.insertBefore(menu, table);
 function applyCols() {
 const hidden = [...menu.querySelectorAll('input')].filter(function (c) { return !c.checked; }).map(function (c) { return +c.getAttribute('data-col'); });
@@ -1946,7 +2048,14 @@ if (!numeric || !vals.length) { cells.push(c === 0 ? rows.length + ' rows' : '')
 const sum = vals.reduce(function (a, b) { return a + b; }, 0);
 cells.push('n=' + vals.length + ' · Σ ' + (Math.round(sum * 100) / 100) + ' · x̄ ' + (Math.round((sum / vals.length) * 100) / 100));
 }
-tfoot.innerHTML = '<tr>' + cells.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>';
+const footRow = document.createElement('tr');
+cells.forEach(function (c) {
+const td = document.createElement('td');
+td.textContent = c;
+footRow.appendChild(td);
+});
+tfoot.textContent = '';
+tfoot.appendChild(footRow);
 }
 table.__computeSummary = computeSummary;
 computeSummary();

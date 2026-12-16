@@ -44,8 +44,10 @@ contains.
   is read-only and byte-compares first; run it before an install if you need
   to see what would change.
 - **Maintainer tooling** (`scripts/make-examples.mjs --with-geo`) downloads
-  `world-atlas` GeoJSON once and caches it under `examples/.geo-cache/`. It is
-  not part of the published runtime.
+  `world-atlas@2.0.2/countries-110m.json` and caches it under
+  `examples/.geo-cache/`; the cache and the download are both verified against
+  a pinned SHA-256 hash and refused on mismatch. It is not part of the
+  published runtime.
 
 ## Hardening in place
 
@@ -60,12 +62,26 @@ contains.
   `crossorigin="anonymous"`.
 - **Spec text cannot inject markup.** `setHeader` and `setIdentity` escape
   every spec-supplied text node and attribute value; a value such as
-  `<script>…` renders as text.
+  `<script>…` renders as text. The Document Kit builds every dynamic UI region
+  with DOM APIs and text nodes (`createElement`/`textContent`), never
+  `innerHTML` or `insertAdjacentHTML`, so artifact content cannot re-parse as
+  markup.
+- **Contract v7 locks the artifact down.** The template carries a
+  Content-Security-Policy meta (`default-src 'none'`, pinned style/font/script
+  origins, `connect-src 'none'`, `frame-src 'none'`, `object-src 'none'`;
+  `'unsafe-eval'`/Blob workers only for the code playground) and `forge check`
+  enforces it for v7 documents: no frames/embeds/objects/forms, no meta
+  refresh, no remote subresources outside the font hosts, no remote CSS
+  `url()`/`@import`, no network APIs in inline JS, and `<script src>` only from
+  the pinned CDN allowlist with SRI. v6 documents keep the older rule set.
 - **Import-time purity.** `scripts/forge.mjs` and the other package scripts
   perform no I/O at import; the CLI is the only entry that writes files.
 - **Local-only tooling.** The factory dashboard binds `127.0.0.1` and guards
   path traversal; `open-artifact.mjs` passes the `file://` URL as a single
-  argument (never a shell string).
+  argument (never a shell string). File writes in the build/generator/installer
+  are atomic (same-directory temp file + rename), and `install-agent.mjs`
+  refuses to write through a symlink destination, so it can never overwrite a
+  file outside `~/.pi/agent` through one.
 - **Supply chain in the repo gate.** `factory/checks.sh` runs `npm ci
   --prefer-offline`, `npm test` and `npm audit --audit-level=high`; the dev
   toolchain is kept current (`vitest` is on a release with no open advisory).

@@ -32,11 +32,13 @@
     "skills",
     "prompts",
     "scripts/*.mjs",
+    "scripts/lib",
     "scripts/*.py",
     "CHANGELOG.md"
   ],
   "scripts": {
     "test": "vitest run",
+    "typecheck": "tsc --noEmit",
     "install:agent": "node scripts/install-agent.mjs",
     "build:template": "node scripts/build-template.mjs",
     "make-examples": "node scripts/make-examples.mjs",

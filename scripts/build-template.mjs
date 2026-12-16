@@ -3,6 +3,7 @@
 // its readable source, resources/artifact-forger/_document-kit.html:
 //
 //   node scripts/build-template.mjs            (npm run build:template)
+//   node scripts/build-template.mjs --check    (exit 1 when the template is stale; writes nothing)
 //
 // The source holds exactly the lines that sit between the two kit markers
 // (KIT_START / KIT_END in scripts/forge.mjs): the descriptive comment, then
@@ -23,11 +24,13 @@
 //
 // Importing this module does no I/O; the command runs only when the file is
 // executed directly (same split as scripts/forge.mjs).
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import { KIT_END, KIT_START } from "./forge.mjs";
+import { writeFileAtomic } from "./lib/atomic.mjs";
+import { WHITESPACE, KEYWORDS, HEADER_KEYWORDS, ID_START, ID_CONTINUE, NUMBER, regexAllowedAfterToken, scanQuoted, scanTemplate, scanRegex, blockCommentEnd, lineCommentEnd } from "./lib/js-lexer.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TEMPLATE_PATH = resolve(HERE, "..", "resources/artifact-forger/_template.html");
@@ -36,16 +39,6 @@ const KIT_SOURCE_PATH = resolve(HERE, "..", "resources/artifact-forger/_document
 /* ------------------------------------------------------------------ */
 /* Stripper                                                            */
 /* ------------------------------------------------------------------ */
-
-const WHITESPACE = /[ \t\n\r\f\v]/;
-// a `/` after one of these starts a regex; `this`, `super`, `null`, `true` and `false` end an expression, so it divides
-const KEYWORDS = new Set(
-  "await break case catch class const continue debugger default delete do else export extends finally for function if import in instanceof let new return static switch throw try typeof var void while with yield".split(" ")
-);
-const HEADER_KEYWORDS = new Set(["if", "while", "for", "with"]);
-const ID_START = /[\p{ID_Start}$_]/u;
-const ID_CONTINUE = /[\p{ID_Continue}$\u200C\u200D]/u;
-const NUMBER = /^(?:0[xXoObB][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)n?/;
 
 /** Collects the stripped lines: indentation and trailing whitespace go in code, never inside a literal; a line left empty is dropped. */
 function lineWriter() {
@@ -77,14 +70,6 @@ function lineWriter() {
   };
 }
 
-/** A `/` starts a regex at the start of the body, after a punctuator other than `)`, `]`, `++`, `--`, or after a keyword — except after `this`, `super` and the literal keywords, which end an expression. */
-const regexAllowed = (prev) => {
-  if (!prev) return true;
-  if (prev.kind === "value") return false;
-  if (prev.kind === "close") return prev.header === true;
-  return true;
-};
-
 /**
  * Strips one kit body (`lang` is "js" or "css"): comments, indentation,
  * trailing whitespace and blank lines go; lines are never joined; string,
@@ -105,49 +90,13 @@ function strip(body, lang) {
   const fail = (what) => {
     throw new Error("unterminated " + what + " at line " + body.slice(0, i).split("\n").length);
   };
-  // copies the literal starting at `i` through the index `end` returns (its last character)
-  const literal = (end, what) => {
-    const close = end();
-    if (close < 0 || close >= n) fail(what);
-    out.push(body.slice(i, close + 1), true);
+  // copies the literal found by `scan` byte for byte; throws when the scanner reports it unterminated
+  const literal = (scan, what) => {
+    const { end, closed } = scan();
+    if (!closed || end > n) fail(what);
+    out.push(body.slice(i, end), true);
     prev = { kind: "value" };
-    i = close + 1;
-  };
-  // a quoted string ends at the same quote; a backslash makes the next character part of the literal, a raw newline ends nothing
-  const quoted = () => {
-    let j = i + 1;
-    while (j < n && body[j] !== body[i]) {
-      if (body[j] === "\\") j++;
-      else if (body[j] === "\n") return -1;
-      j++;
-    }
-    return j;
-  };
-  const template = () => {
-    let j = i + 1;
-    while (j < n && body[j] !== "`") j += body[j] === "\\" ? 2 : 1;
-    return j; // the closing backtick, or `n` when there is none
-  };
-  const regex = () => {
-    let j = i + 1;
-    let inClass = false;
-    while (j < n) {
-      const r = body[j];
-      if (r === "\\") j += 2;
-      else if (r === "\n") return -1;
-      else if (!inClass && r === "/") break;
-      else if (r === "[") {
-        inClass = true;
-        j++;
-      } else if (r === "]") {
-        inClass = false;
-        j++;
-      } else j++;
-    }
-    if (j >= n) return -1;
-    j++; // the closing slash
-    while (j < n && ID_CONTINUE.test(body[j])) j++; // the flags
-    return j - 1;
+    i = end;
   };
 
   while (i < n) {
@@ -157,23 +106,24 @@ function strip(body, lang) {
       i++;
     } else if (c === "/" && body[i + 1] === "/" && lang === "js") {
       // to the line terminator, which is kept; nothing follows the comment on its line
-      i = body.indexOf("\n", i);
-      if (i < 0) break;
+      const end = lineCommentEnd(body, i);
+      if (end < 0) break;
+      i = end;
     } else if (c === "/" && body[i + 1] === "*") {
-      const end = body.indexOf("*/", i + 2);
-      if (end < 0) fail("block comment");
-      const breaks = body.slice(i, end).split("\n").length - 1;
+      const close = blockCommentEnd(body, i);
+      if (close < 0) fail("block comment");
+      const breaks = body.slice(i, close - 2).split("\n").length - 1;
       const before = out.last();
-      const after = body[end + 2];
+      const after = body[close];
       if (breaks) out.push("\n".repeat(breaks), false);
       else if (before !== undefined && !WHITESPACE.test(before) && after !== undefined && !WHITESPACE.test(after)) out.push(" ", false);
-      i = end + 2;
+      i = close;
     } else if (c === "'" || c === '"') {
-      literal(quoted, "string");
+      literal(() => scanQuoted(body, i), "string");
     } else if (c === "`" && lang === "js") {
-      literal(template, "template literal");
-    } else if (c === "/" && lang === "js" && regexAllowed(prev)) {
-      literal(regex, "regex literal");
+      literal(() => scanTemplate(body, i), "template literal");
+    } else if (c === "/" && lang === "js" && regexAllowedAfterToken(prev)) {
+      literal(() => scanRegex(body, i), "regex literal");
     } else if (c === "(") {
       headers.push(prev !== null && prev.kind === "keyword" && HEADER_KEYWORDS.has(prev.text));
       prev = { kind: "punct", text: c };
@@ -337,26 +287,39 @@ function readText(path) {
   }
 }
 
+const TEMPLATE_USAGE = "usage: node scripts/build-template.mjs [--check]";
+
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  try {
-    const template = readText(TEMPLATE_PATH);
-    const { text, sizes } = buildTemplate(template, readText(KIT_SOURCE_PATH));
-    for (const [label, body] of [
-      ["<style>", sizes.style],
-      ["<script>", sizes.script],
-    ]) {
-      console.log(label + ": " + body.readable + " bytes readable → " + body.stripped + " bytes stripped");
+  const args = process.argv.slice(2);
+  const checkOnly = args.includes("--check");
+  const unknown = args.find((arg) => arg !== "--check");
+  if (unknown !== undefined) {
+    console.error("build-template: unknown argument " + unknown + "\n" + TEMPLATE_USAGE);
+    process.exitCode = 2;
+  } else {
+    try {
+      const template = readText(TEMPLATE_PATH);
+      const { text, sizes } = buildTemplate(template, readText(KIT_SOURCE_PATH));
+      for (const [label, body] of [
+        ["<style>", sizes.style],
+        ["<script>", sizes.script],
+      ]) {
+        console.log(label + ": " + body.readable + " bytes readable → " + body.stripped + " bytes stripped");
+      }
+      console.log("template: " + sizes.template.before + " bytes → " + sizes.template.after + " bytes");
+      if (text === template) {
+        console.log("up to date: " + TEMPLATE_PATH);
+      } else if (checkOnly) {
+        console.log("stale: " + TEMPLATE_PATH + " (run npm run build:template)");
+        process.exitCode = 1;
+      } else {
+        writeFileAtomic(TEMPLATE_PATH, text, "utf8");
+        console.log("wrote " + TEMPLATE_PATH);
+      }
+    } catch (error) {
+      console.error("build-template: " + (error && error.message ? error.message : error));
+      process.exitCode = 1;
     }
-    console.log("template: " + sizes.template.before + " bytes → " + sizes.template.after + " bytes");
-    if (text === template) {
-      console.log("up to date: " + TEMPLATE_PATH);
-    } else {
-      writeFileSync(TEMPLATE_PATH, text, "utf8");
-      console.log("wrote " + TEMPLATE_PATH);
-    }
-  } catch (error) {
-    console.error("build-template: " + (error && error.message ? error.message : error));
-    process.exitCode = 1;
   }
 }

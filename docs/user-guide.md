@@ -1,7 +1,7 @@
 # User guide
 
 Everything you can ask for and everything you get. This guide covers the
-package as of 0.4.0 (contract `artifact-forger v6`).
+package as of 0.5.0 (contract `artifact-forger v7`).
 
 ---
 
@@ -73,11 +73,13 @@ is a projection for review."*
 The first artifact in a project copies the canonical template to
 `artifacts/_template.html`. That file is the versioned design contract — it is
 never edited by the agent, and it carries a version marker
-(`contract:artifact-forger v6` — v4 added PRINT-MODE v4: sheets, running
+(`contract:artifact-forger v7` — v4 added PRINT-MODE v4: sheets, running
 header/footer, covers, identity, and the PDF export; v5 palette-colours gantt
 bars and pins a gantt's width to its stage; v6 builds the Document Kit from its
 readable source with comments and indentation stripped — same behaviour,
-smaller artifacts).
+smaller artifacts; v7 adds a Content-Security-Policy meta that pins the
+allowed remote origins and blocks network egress, frames and forms, and the
+kit renders all dynamic DOM through text nodes instead of HTML strings).
 
 - If your project's copy predates the marker (stale), document-genre artifacts
   still work: the build (`forge build`) embeds the current kit into the
@@ -124,10 +126,12 @@ node <package>/scripts/forge.mjs components
   title, badge, subtitle or identity value can never inject markup — and
   content that would break the inline script (`</script`, backticks or `${`
   in a diagram source, an unpinned or malformed-`integrity` `extraScripts`
-  entry) is rejected before anything is written. The assembled artifact is
-  run through `check` first: a build whose output would fail it (a document
-  without `.doc-footer`, an inline `fetch(`, an off-sequence `Fig. N`, …)
-  exits 1 naming the failures and writes nothing.
+  entry, or a script host outside the pinned CDN allowlist) is rejected before
+  anything is written. The assembled artifact is run through `check` first: a
+  build whose output would fail it (a document without `.doc-footer`, an inline
+  `fetch(`, an off-sequence `Fig. N`, …) exits 1 naming the failures and writes
+  nothing. Usage errors (missing arguments, unknown flags, a missing `--spec` or
+  `--body`) exit 2 with the usage line on stderr.
 - The report is a few lines of plain text — written path and size, contract
   version, CDN tags kept/stripped, `bootstrapped`, the stale notice and one
   `warning:` per skipped region — never HTML.
@@ -139,8 +143,17 @@ not change a verdict) and names every failure with its line: the
 `contract:artifact-forger vN` marker, paired `GENRE:` marker comments, a dated
 `artifact-date`, the `.doc-footer` of a document layout, `Fig. N` captions
 running 1, 2, 3…, `&lt;`/`\_` escape leftovers, `@latest`, and `fetch(`,
-dynamic `import(` or `import`/`export` statements in inline JS. Exit 1 when
-any file fails; `--json` prints one document with an entry per file.
+dynamic `import(` or `import`/`export` statements in inline JS. For
+`contract:artifact-forger v7` documents it also requires the CSP meta
+(`default-src 'none'`, pinned style/font/script origins, no network connect,
+frames or objects), rejects remote subresources outside the font hosts, frames,
+objects/embeds, forms, meta refresh, remote SVG hrefs and CSS `url()`/`@import`,
+refuses `XMLHttpRequest`/`WebSocket`/`EventSource`/`sendBeacon` in inline JS,
+and validates every `<script src>` against the pinned-CDN policy (allowlisted
+host, pinned version, SRI + `crossorigin="anonymous"` on jsDelivr); v6
+documents keep the older rule set so existing artifacts stay valid. Exit 1
+when any file fails (2 for a usage error); `--json` prints one document with an
+entry per file.
 
 `components` prints `resources/artifact-forger/COMPONENTS.md` byte for byte:
 the selector / purpose / required-children cheat sheet of the kit and shell
@@ -338,8 +351,10 @@ Open `examples/index.html` to browse them all with live palette/mode controls.
 | Run the test suite | `npm test` |
 | (Re)install the agent + canonical template | `npm run install:agent` |
 | Check whether the installed agent + template still match the package — run it after every package update (`pi install`, `git pull`); read-only, `ok` / `stale` / `missing` per installed file, exit `0` when both copies are current | `npm run install:agent -- --check` — a non-zero exit means `npm run install:agent` |
-| Rebuild the template's Document Kit after editing its source (`resources/artifact-forger/_document-kit.html`) | `npm run build:template` — then regenerate `examples/` |
-| Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map) |
+| Run the TypeScript type-check over the tests | `npm run typecheck` |
+| Rebuild the template's Document Kit after editing its source (`resources/artifact-forger/_document-kit.html`) | `npm run build:template` — then regenerate `examples/`; `-- --check` reports stale without writing, exit 1 |
+| Regenerate `examples/` from the template | `npm run make-examples` (`-- --with-geo` to refresh the embedded map); `-- --check` compares without writing, exit 1 when stale |
+| Verify the committed template and examples are current | `npm run build:template -- --check && node scripts/make-examples.mjs --with-geo --check` |
 | Check artifact structure (envelope, balance, markers, identity, footer, figures, escapes, CDN pins, inline JS) | `node scripts/forge.mjs check artifacts/*.html [--json]` |
 | Print the component cheat sheet (`COMPONENTS.md`: selector / purpose / required children) | `node scripts/forge.mjs components` |
 | Regenerate the three reference PDFs in `examples/pdf/` | `PYTHON_BIN=<python with Playwright> npm run make:pdf` |

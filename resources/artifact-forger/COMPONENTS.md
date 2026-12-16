@@ -1,4 +1,4 @@
-# Artifact components (`contract:artifact-forger` v6)
+# Artifact components (`contract:artifact-forger` v7)
 
 Signatures the agent writes itself; the template owns the CSS and behaviour. Print: `node scripts/forge.mjs components`.
 

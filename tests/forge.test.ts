@@ -172,8 +172,8 @@ describe("forge build", () => {
     ]);
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(out).equals(readFileSync(resolve(ROOT, "examples/dataset-explorer-spend.html")))).toBe(true);
-    expect(result.stdout).toContain("wrote " + out + " (92659 bytes)");
-    expect(result.stdout).toContain("contract:artifact-forger v6");
+    expect(result.stdout).toContain("wrote " + out + " (95645 bytes)");
+    expect(result.stdout).toContain("contract:artifact-forger v7");
     expect(result.stdout).toContain("chart.js@4.4.7 stripped · mermaid@11.4.1 stripped · lucide@0.460.0 kept");
     expect(result.stdout).toContain("bootstrapped");
   });
@@ -405,13 +405,46 @@ describe("forge build", () => {
       ["a document without .doc-footer", {}, '<div class="doc"><article class="doc-body"><p>Body.</p></article></div>', /doc-footer missing/],
       ["an inline script calling fetch(", {}, TINY_BODY.replace("</article>", "<script>fetch('/x')</script></article>"), /fetch\(/],
       ["a figure caption with the wrong number", {}, docWrap('<figure class="doc-figure"><figcaption>Fig. 2 — wrong</figcaption></figure>'), /Fig\. 1 expected/],
-      ["an @latest CDN pin in the body", { extraScripts: ['<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>'] }, TINY_BODY.replace("<p>Body.</p>", "<p>v three@latest</p>"), /@latest/],
+      ["an @latest CDN pin in the body", { extraScripts: ['<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" integrity="sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C" crossorigin="anonymous"></script>'] }, TINY_BODY.replace("<p>Body.</p>", "<p>v three@latest</p>"), /@latest/],
+      ["a remote image", {}, TINY_BODY.replace("<p>Body.</p>", '<p>Body.</p><img src="https://example.com/x.png" />'), /remote <img> src URL is not allowed/],
+      ["an iframe", {}, TINY_BODY.replace("<p>Body.</p>", '<p>Body.</p><iframe src="https://example.com"></iframe>'), /embedded content <iframe> is not allowed/],
+      ["a form", {}, TINY_BODY.replace("<p>Body.</p>", '<p>Body.</p><form action="#"></form>'), /<form> is not allowed/],
     ];
     for (const [name, overrides, body, expected] of cases) {
       const never = join(tmp(), "never.html");
       const { result, out } = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, ...overrides }, body), never);
       expect(result.status, name).toBe(1);
       expect(result.stderr, name).toContain("built artifact fails forge check");
+      expect(result.stderr, name).toMatch(expected);
+      expect(existsSync(out), name).toBe(false);
+    }
+  });
+
+  it("accepts the pinned Tailwind Play CDN without SRI (it sends no CORS header) and rejects an SRI hash there", () => {
+    const pinned = '<script src="https://cdn.tailwindcss.com/3.4.17"></script>';
+    const built = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, extraScripts: [pinned] }, TINY_BODY));
+    expect(built.result.status, built.result.stderr).toBe(0);
+    expect(built.html).toContain(pinned);
+    const withSri = '<script src="https://cdn.tailwindcss.com/3.4.17" integrity="sha384-abc=" crossorigin="anonymous"></script>';
+    const never = join(tmp(), "never.html");
+    const refused = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, extraScripts: [withSri] }, TINY_BODY), never);
+    expect(refused.result.status).toBe(1);
+    expect(refused.result.stderr).toContain("sends no CORS header");
+    expect(existsSync(never)).toBe(false);
+  });
+
+  it("rejects extraScripts from hosts other than the pinned CDNs, and jsDelivr tags without SRI", () => {
+    const cases: [string, string, RegExp][] = [
+      ["cdnjs", '<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.147.0/three.min.js" integrity="sha384-abc=" crossorigin="anonymous"></script>', /script host "cdnjs\.cloudflare\.com" is not allowed/],
+      ["jsdelivr without SRI", '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>', /missing an integrity SRI hash/],
+      ["unpinned tailwind", '<script src="https://cdn.tailwindcss.com"></script>', /Tailwind Play CDN must be pinned/],
+      ["unpinned jsdelivr path", '<script src="https://cdn.jsdelivr.net/npm/three/build/three.min.js" integrity="sha384-abc=" crossorigin="anonymous"></script>', /unversioned URL/],
+    ];
+    for (const [name, tag, expected] of cases) {
+      const never = join(tmp(), "never.html");
+      const { result, out } = buildIn(join(tmp(), "proj"), project({ ...BASE_SPEC, extraScripts: [tag] }, TINY_BODY), never);
+      expect(result.status, name).toBe(1);
+      expect(result.stderr, name).toContain("extraScripts[0]: ");
       expect(result.stderr, name).toMatch(expected);
       expect(existsSync(out), name).toBe(false);
     }
@@ -477,7 +510,7 @@ describe("forge build", () => {
   });
 
   it("rejects content that would break the inline script, naming the problem and writing nothing", () => {
-    const three = '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>';
+    const three = '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js" integrity="sha384-vV17nr/rMaJqmeZkFUzXLpHdQ+ME5QHKdydaqqN+3Ga39RJlNrTatJxHwGV4ml2C" crossorigin="anonymous"></script>';
     const cases: [string, object, string | undefined, string][] = [
       ["</script in the authoring JS", {}, "console.log('</script>');", '</script" would end the inline script early'],
       ["</SCRIPT in a diagram source", { diagrams: { flow: "A --> B\n  </SCRIPT>" } }, undefined, "diagrams.flow: "],
@@ -499,12 +532,12 @@ describe("forge build", () => {
     // every registry tag is accepted, and backticks stay legal in authoring JS
     const registry = [
       three,
-      '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>',
-      '<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js"></script>',
-      '<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.0/dist/cytoscape.min.js"></script>',
-      '<script src="https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js"></script>',
-      '<script src="https://cdn.jsdelivr.net/npm/d3-geo@3.1.1/dist/d3-geo.min.js"></script>',
-      '<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js" integrity="sha384-I0DMsfimAPIqWT8lF+oA997gRgdUi3jhidoTq3fN0zmn35smXZukD01FLnsPRU9i" crossorigin="anonymous"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.0/dist/cytoscape.min.js" integrity="sha384-X7WMDD1lV+pn8w6J5+gz+4oe1KOb37V6QOOAFoNZHLuFqGfN3gKWUT5N7eiZewEo" crossorigin="anonymous"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/d3-array@3.2.4/dist/d3-array.min.js" integrity="sha384-VpKMdU+TlpggHFip46tJ/xkFUs8NFBwLqUMo3+3uiu411lU6eUQYsHVU+JFpA5ja" crossorigin="anonymous"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/d3-geo@3.1.1/dist/d3-geo.min.js" integrity="sha384-VNiKRUXp0MmglFfqDwkfuk+Y78C3WTJShdKSaFwOacLR3UmamxHIJLBTD3BadIXD" crossorigin="anonymous"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js" integrity="sha384-Ukv1p/xTma6P4/2bY5KzWBw+ydSpXmhCMtyciIQVDJ1RmOxtCYNMF1uXT9T63H67" crossorigin="anonymous"></script>',
     ];
     const ok = buildIn(
       join(tmp(), "proj"),
@@ -543,12 +576,14 @@ describe("forge build", () => {
     const p = project(BASE_SPEC);
     const never = join(p.dir, "never.html");
     const noBody = run(["build", "--project", p.dir, "--spec", p.spec, "--out", never]);
-    expect(noBody.status).toBe(1);
+    expect(noBody.status).toBe(2);
     expect(noBody.stderr).toContain("--body is required");
     expect(noBody.stderr).toContain("usage:");
     expect(existsSync(never)).toBe(false);
     expect(run(["build", "--project", p.dir, "--out", "x.html"]).stderr).toContain("--spec is required");
+    expect(run(["bogus"]).status).toBe(2);
     expect(run(["bogus"]).stderr).toContain("usage:");
+    expect(run([]).status).toBe(2);
     expect(run([]).stderr).toContain("usage:");
     // unreadable inputs are named
     const missingBody = run(["build", "--project", p.dir, "--spec", p.spec, "--body", join(p.dir, "nope.html"), "--out", never]);
@@ -615,7 +650,7 @@ describe("forge components", () => {
       expect(result.stdout.equals(readFileSync(SHEET_PATH))).toBe(true);
     }
     const withArg = run(["components", "extra"]);
-    expect(withArg.status).toBe(1);
+    expect(withArg.status).toBe(2);
     expect(withArg.stderr).toContain("usage:");
     expect(withArg.stdout).toBe("");
   });
@@ -623,7 +658,7 @@ describe("forge components", () => {
   it("lists build, check and components in the usage an unknown or missing command prints", () => {
     for (const args of [["bogus"], []]) {
       const result = run(args);
-      expect(result.status).toBe(1);
+      expect(result.status).toBe(2);
       expect(result.stderr).toContain("usage:");
       for (const command of ["build", "check", "components"]) expect(result.stderr, args.join(" ") || "(no command)").toContain("node scripts/forge.mjs " + command);
       expect(result.stdout).toBe("");
@@ -655,7 +690,7 @@ describe("forge check", () => {
   it("passes on every example, reporting its contract version; the gallery fails on identity only", () => {
     const result = run(["check", ...examples]);
     expect(result.stderr).toBe("");
-    expect(result.stdout.split("\n").filter(Boolean)).toEqual(examples.map((file) => file + ": ok (contract v6)"));
+    expect(result.stdout.split("\n").filter(Boolean)).toEqual(examples.map((file) => file + ": ok (contract v7)"));
     expect(result.status).toBe(0);
     const gallery = run(["check", "examples/index.html"]);
     expect(gallery.status).toBe(1);
@@ -711,8 +746,8 @@ describe("forge check", () => {
     expect(mixed.map((entry: { file: string }) => entry.file)).toEqual([bad, good]);
     expect(mixed.map((entry: { passed: boolean }) => entry.passed)).toEqual([false, true]);
     expect(mixed[1].failures).toEqual([]);
-    expect(mixed[1].contract).toBe("v6");
-    expect(run(["check", bad, good]).stdout).toContain(good + ": ok (contract v6)");
+    expect(mixed[1].contract).toBe("v7");
+    expect(run(["check", bad, good]).stdout).toContain(good + ": ok (contract v7)");
   });
 
   it("gives an artifact with omitted end tags the same verdict as its well-formed twin", () => {
@@ -836,6 +871,48 @@ describe("forge check", () => {
     expect(interleaved).toMatch(/unpaired <!-- GENRE:DOCUMENT KIT -->: <!-- GENRE:DASHBOARD STARTER --> is still open/);
     expect(interleaved).toMatch(/unpaired <!-- \/GENRE:DOCUMENT KIT -->: no <!-- GENRE:DOCUMENT KIT --> is open/);
     expect(messages(doc(KIT_START + KIT_END + KIT_START + KIT_END)).join("\n")).toMatch(/a second pair/);
+  });
+
+  it("enforces the v7 CSP and rejects remote subresources in v7 artifacts", () => {
+    const source = read(resolve(ROOT, "examples/report-sprint-42.html"));
+    const inject = (html: string, snippet: string) => html.replace('<article class="doc-body">', '<article class="doc-body">' + snippet);
+    const cases: [string, (html: string) => string, RegExp][] = [
+      ["missing csp meta", (h) => h.replace(/<meta http-equiv="Content-Security-Policy"[^>]*\/>\n/, ""), /csp meta missing/],
+      ["removed directive", (h) => h.replace("default-src 'none'; ", ""), /csp meta: missing directive default-src/],
+      ["widened connect-src", (h) => h.replace("connect-src 'none'", "connect-src *"), /csp meta: connect-src allows "\*"/],
+      ["remote image", (h) => inject(h, '<img src="https://example.com/x.png" />'), /remote <img> src URL is not allowed/],
+      ["remote srcset", (h) => inject(h, '<img src="data:image/gif;base64,R0lGOD" srcset="a.png 1x, https://example.com/x.png 2x" />'), /remote <img> srcset URL is not allowed/],
+      ["iframe", (h) => inject(h, '<iframe src="https://example.com"></iframe>'), /embedded content <iframe> is not allowed/],
+      ["remote stylesheet", (h) => h.replace("</head>", '<link rel="stylesheet" href="https://evil.example/x.css" />\n</head>'), /remote <link> is not allowed/],
+      ["form", (h) => inject(h, '<form action="/x"></form>'), /<form> is not allowed/],
+      ["meta refresh", (h) => inject(h, '<meta http-equiv="refresh" content="0;url=https://evil.example" />'), /meta refresh is not allowed/],
+      ["remote css in style element", (h) => inject(h, '<style>.x { background: url(https://evil.example/x.png); }</style>'), /remote CSS URL is not allowed/],
+      ["remote css in style attribute", (h) => inject(h, '<div style="background:url(\'https://evil.example/x.png\')"></div>'), /remote CSS URL is not allowed/],
+      ["script from another host", (h) => inject(h, '<script src="https://evil.example/x.js"></script>'), /script host "evil\.example" is not allowed/],
+      ["unpinned jsDelivr script", (h) => inject(h, '<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>'), /script tag: script tag is missing an integrity SRI hash/],
+      ["meta refresh at line", (h) => inject(h, '<video poster="https://evil.example/p.png"></video>'), /remote <video> poster URL is not allowed/],
+    ];
+    expect(check(source).failures).toEqual([]);
+    for (const [name, mutate, expected] of cases) {
+      const verdict = check(mutate(source));
+      expect(verdict.failures.map((failure: Failure) => failure.message).join("\n"), name).toMatch(expected);
+    }
+    // backward tolerance: a v6 artifact keeps the rules it was written for — no CSP, remote media not gated
+    const v6 = source.replace("contract:artifact-forger v7", "contract:artifact-forger v6").replace(/<meta http-equiv="Content-Security-Policy"[^>]*\/>\n/, "");
+    expect(check(inject(v6, '<img src="https://example.com/x.png" />')).failures).toEqual([]);
+  });
+
+  it("rejects inline JS network APIs beyond fetch — XMLHttpRequest, WebSocket, EventSource, sendBeacon — in every contract", () => {
+    for (const [name, js, expected] of [
+      ["XMLHttpRequest", "const x = new XMLHttpRequest();", /XMLHttpRequest is not allowed in inline JS/],
+      ["WebSocket", "const s = new WebSocket('wss://example.com');", /WebSocket is not allowed in inline JS/],
+      ["EventSource", "const es = new EventSource('/stream');", /EventSource is not allowed in inline JS/],
+      ["sendBeacon", "navigator.sendBeacon('/log', 'x');", /sendBeacon\( is not allowed in inline JS/],
+    ] as [string, string, RegExp][]) {
+      expect(messages(script(js)).join("\n"), name).toMatch(expected);
+    }
+    // comments stay prose, and a string mentioning the API in conversation is still flagged like fetch(
+    expect(messages(script("// new WebSocket(url) is prose\nconst a = 1;")).join("\n")).not.toMatch(/WebSocket/);
   });
 
   it("is inert on import: no output, no file; invocation errors go to stderr, rule failures to stdout", () => {

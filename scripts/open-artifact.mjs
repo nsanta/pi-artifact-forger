@@ -112,6 +112,10 @@ async function runAttempts(url, attempts, { launch, dryRun }) {
  * The platform, the environment, the browser answer and the launch are injectable
  * for the tests, so no test starts a process.
  */
+/**
+ * @param {string} file
+ * @param {{ platform?: string, env?: Record<string, string | undefined>, browserAnswer?: (env: Record<string, string | undefined>) => string | Promise<string>, launch?: (command: string, args: string[]) => Promise<unknown> | unknown, dryRun?: boolean }} [options]
+ */
 export async function openArtifact(file, { platform = process.platform, env = process.env, browserAnswer = defaultBrowserAnswer, launch = launchDetached, dryRun = false } = {}) {
   if (typeof file !== "string" || file === "") throw new UsageError("expected one artifact file");
   const path = resolve(file);

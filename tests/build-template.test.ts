@@ -5,7 +5,7 @@
 // a tokenizer regression shows up as a named case, not as a drifted template.
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,7 @@ const build = buildTemplate(TEMPLATE, SOURCE);
 const KIT_COMMENT = SOURCE.slice(0, SOURCE.indexOf("  <style>\n"));
 const STYLE_ELEMENT = SOURCE.slice(SOURCE.indexOf("  <style>\n"), SOURCE.indexOf("  </style>\n") + "  </style>\n".length);
 const SCRIPT_ELEMENT = SOURCE.slice(SOURCE.indexOf("  <script>\n"), SOURCE.indexOf("  </script>\n") + "  </script>\n".length);
-const body = (element: string, tag: string) => element.slice("  <" + tag + ">\n".length, element.lastIndexOf("  </" + tag + ">"));
+const body = (element: string, tag: string) => element.slice(("  <" + tag + ">\n").length, element.lastIndexOf("  </" + tag + ">"));
 const startOf = (needle: string) => TEMPLATE.indexOf(needle);
 
 const dirs: string[] = [];
@@ -315,7 +315,7 @@ describe("build the template from the kit source", () => {
     expect(pkg.scripts["build:template"]).toBe("node scripts/build-template.mjs");
     const script = readFileSync(SCRIPT, "utf8");
     for (const line of script.split("\n").filter((l) => l.startsWith("import "))) {
-      expect(line).toMatch(/^import \{[^}]+\} from "(node:[a-z/]+|\.\/[a-z-]+\.mjs)";$/);
+      expect(line).toMatch(/^import \{[^}]+\} from "(node:[a-z/]+|\.\/(?:lib\/)?[a-z-]+\.mjs)";$/);
     }
     // the kit boundary keeps one definition: the markers come from scripts/forge.mjs
     expect(script).not.toContain("GENRE:");
@@ -348,6 +348,36 @@ describe("build-template CLI", () => {
     expect(readFileSync(TEMPLATE_PATH).equals(before)).toBe(true);
   });
 
+  it("--check exits 0 when current, 1 when stale and writes nothing; an unknown argument exits 2 with the usage line", () => {
+    const before = readFileSync(TEMPLATE_PATH);
+    const ok = run(["node", SCRIPT, "--check"]);
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(ok.stdout).toContain("up to date: " + TEMPLATE_PATH);
+    expect(ok.stdout).not.toContain("wrote");
+    expect(readFileSync(TEMPLATE_PATH).equals(before)).toBe(true);
+
+    const dir = tmp();
+    mkdirSync(join(dir, "scripts"));
+    mkdirSync(join(dir, "resources", "artifact-forger"), { recursive: true });
+    copyFileSync(SCRIPT, join(dir, "scripts/build-template.mjs"));
+    copyFileSync(resolve(ROOT, "scripts/forge.mjs"), join(dir, "scripts/forge.mjs"));
+    cpSync(resolve(ROOT, "scripts/lib"), join(dir, "scripts/lib"), { recursive: true });
+    copyFileSync(TEMPLATE_PATH, join(dir, "resources/artifact-forger/_template.html"));
+    const source = join(dir, "resources/artifact-forger/_document-kit.html");
+    const template = join(dir, "resources/artifact-forger/_template.html");
+    writeFileSync(source, SOURCE.replace("var usedIds = {};", "var usedIds = {}; var edited = true;"));
+    const stale = run(["node", join(dir, "scripts/build-template.mjs"), "--check"]);
+    expect(stale.status).toBe(1);
+    expect(stale.stdout).toContain("stale: " + template);
+    expect(stale.stdout).not.toContain("wrote");
+    expect(readFileSync(template).equals(before)).toBe(true);
+
+    const bad = run(["node", SCRIPT, "--bogus"]);
+    expect(bad.status).toBe(2);
+    expect(bad.stderr).toContain("usage: node scripts/build-template.mjs [--check]");
+    expect(bad.stdout).toBe("");
+  });
+
   it("on a copy: a kit source that breaks the build exits 1 with a plain message and leaves the template copy untouched; a sound one is up to date, an edited one is written", () => {
     const dir = tmp();
     mkdirSync(join(dir, "scripts"));
@@ -355,6 +385,7 @@ describe("build-template CLI", () => {
     // the build imports the marker constants from scripts/forge.mjs, so the copy travels with it
     copyFileSync(SCRIPT, join(dir, "scripts/build-template.mjs"));
     copyFileSync(resolve(ROOT, "scripts/forge.mjs"), join(dir, "scripts/forge.mjs"));
+    cpSync(resolve(ROOT, "scripts/lib"), join(dir, "scripts/lib"), { recursive: true });
     copyFileSync(TEMPLATE_PATH, join(dir, "resources/artifact-forger/_template.html"));
     const source = join(dir, "resources/artifact-forger/_document-kit.html");
     const template = join(dir, "resources/artifact-forger/_template.html");

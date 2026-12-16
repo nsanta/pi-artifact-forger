@@ -192,7 +192,7 @@ describe("genre routing contract", () => {
 
   it("carries the PRINT-MODE v4 rules: identity, cover, presets, PDF export via the package script", () => {
     for (const marker of [
-      "contract:artifact-forger v6",
+      "contract:artifact-forger v7",
       'meta name="artifact-version"',
       'meta name="artifact-date"',
       "never invent one",

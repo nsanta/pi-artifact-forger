@@ -8,10 +8,11 @@
 // __PACKAGE_DIR__; the installed copy gets absolute paths that differ per
 // install mode (npm, git, local path): the bundled diagram-design skill and
 // the package root (scripts/export_pdf.py lives there).
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeFileAtomic } from "./lib/atomic.mjs";
 
 export const SKILL_DIR_TOKEN = "__DIAGRAM_SKILL_DIR__";
 export const PACKAGE_DIR_TOKEN = "__PACKAGE_DIR__";
@@ -46,7 +47,7 @@ function targets(pkgRoot, agentDir) {
       reference: () => Buffer.from(renderAgent(readFileSync(agentSrc, "utf8"), pkgRoot), "utf8"),
       write: () => {
         mkdirSync(dirname(agentDest), { recursive: true });
-        writeFileSync(agentDest, renderAgent(readFileSync(agentSrc, "utf8"), pkgRoot));
+        writeFileAtomic(agentDest, renderAgent(readFileSync(agentSrc, "utf8"), pkgRoot), "utf8");
       },
     },
     {
@@ -56,7 +57,7 @@ function targets(pkgRoot, agentDir) {
       reference: () => readFileSync(templateSrc),
       write: () => {
         mkdirSync(dirname(templateDest), { recursive: true });
-        copyFileSync(templateSrc, templateDest);
+        writeFileAtomic(templateDest, readFileSync(templateSrc));
       },
     },
   ];
@@ -76,15 +77,33 @@ export function install(pkgRoot, agentDir = join(homedir(), ".pi", "agent")) {
       failed = true;
       continue;
     }
+    let link = false;
+    try {
+      link = lstatSync(dest).isSymbolicLink();
+    } catch {
+      /* nothing there yet */
+    }
+    if (link) {
+      // never follow a symlink: writing through one could overwrite its target outside the agent dir
+      console.error(`refusing to write through symlink: ${dest}`);
+      failed = true;
+      continue;
+    }
     write();
     console.log(`installed ${label} -> ${dest}`);
   }
 
   for (const path of legacy) {
-    if (existsSync(path)) {
-      rmSync(path, { recursive: true, force: true });
-      console.log(`removed legacy ${path}`);
+    if (!existsSync(path)) continue;
+    let link = false;
+    try {
+      link = lstatSync(path).isSymbolicLink();
+    } catch {
+      /* raced away */
     }
+    if (link) unlinkSync(path);
+    else rmSync(path, { recursive: true, force: true });
+    console.log(`removed legacy ${path}`);
   }
 
   // Sanity: the installed agent must reference the canonical template path and

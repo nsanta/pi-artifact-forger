@@ -4,7 +4,7 @@
 // surface; the skill's own rules are covered by its Python verifiers (see the
 // integration plan, phase 2).
 import { describe, expect, it, vi } from "vitest";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -162,6 +162,7 @@ describe("PDF export script", () => {
     const pkg = JSON.parse(read(resolve(ROOT, "package.json")));
     expect(pkg.files).toContain("scripts/*.py");
     expect(pkg.files).toContain("scripts/*.mjs");
+    expect(pkg.files).toContain("scripts/lib");
     // a directory entry would also pack scripts/__pycache__ created by py_compile
     expect(pkg.files).not.toContain("scripts");
     expect(existsSync(script)).toBe(true);
@@ -171,7 +172,7 @@ describe("PDF export script", () => {
 
   it("keeps the never-auto-install rule and the DOM-only option contract in its text", () => {
     const body = readFileSync(script, "utf8");
-    for (const needle of ["never auto-installed", "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH", ("chrome", "msedge"), "prefer_css_page_size=True",
+    for (const needle of ["never auto-installed", "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH", "chrome", "msedge", "prefer_css_page_size=True",
       "data-print-mode", "data-print", "data-breaks", "data-page", "allow-offline", "pypdf", "outline=True", "tagged=True"]) {
       expect(body, needle).toContain(needle);
     }
@@ -370,6 +371,20 @@ describe("installer", () => {
         });
       })
     ));
+
+  it("install() refuses to write through a symlink destination and leaves the link target untouched", () =>
+    withAgentDir((agentDir) => {
+      const outside = join(agentDir, "outside.md");
+      writeFileSync(outside, "do not touch");
+      mkdirSync(dirname(agentFile(agentDir)), { recursive: true });
+      symlinkSync(outside, agentFile(agentDir));
+      const report = captured(() => install(ROOT, agentDir));
+      expect(report.result).toBe(false);
+      expect(report.err.join("\n")).toContain("refusing to write through symlink: " + agentFile(agentDir));
+      expect(readFileSync(outside, "utf8")).toBe("do not touch");
+      // the other target still installs
+      expect(existsSync(templateFile(agentDir))).toBe(true);
+    }));
 
   it("the CLI with --check exits 0 while both copies are current and 1 once one is stale or missing — spawned with a temporary home, the only directory it takes", () =>
     withTempDir("artifact-forger-home-", (home) => {
