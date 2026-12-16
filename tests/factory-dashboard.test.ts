@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { spawn } from "node:child_process";
 import { request } from "node:http";
-import { resolve, dirname } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,6 +26,12 @@ function get(port: number, path: string, host = `127.0.0.1:${port}`): Promise<An
 
 describe("factory dashboard server", () => {
   it("serves the bundle, assets and listings over loopback, guards paths and rejects non-loopback Host headers", async () => {
+    // factory/jobs/ is gitignored, so CI has none: create a throwaway job for the listings.
+    const jobId = `000-vitest-${process.pid}`;
+    const jobDir = resolve(ROOT, "factory/jobs", jobId);
+    mkdirSync(jobDir, { recursive: true });
+    writeFileSync(join(jobDir, "job.json"), "{}");
+    writeFileSync(join(jobDir, "notes.md"), "# notes\n");
     const child = spawn(process.execPath, [SERVER, "--port", "0"], { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     child.stderr.on("data", (chunk) => (stderr += chunk));
@@ -52,7 +59,7 @@ describe("factory dashboard server", () => {
       expect(root.body).toContain('<div id="root"></div>');
       expect(root.body).toContain("/assets/index-");
 
-      const job = await get(port, "/job/014-scope-the-artifact-forger");
+      const job = await get(port, `/job/${jobId}`);
       expect(job.status).toBe(200);
       expect(job.body).toBe(root.body);
 
@@ -68,8 +75,8 @@ describe("factory dashboard server", () => {
 
       const jobs = await get(port, "/jobs/");
       expect(jobs.status).toBe(200);
-      expect(JSON.parse(jobs.body).jobs).toContain("014-scope-the-artifact-forger");
-      const listings = await get(port, "/jobs/014-scope-the-artifact-forger/");
+      expect(JSON.parse(jobs.body).jobs).toContain(jobId);
+      const listings = await get(port, `/jobs/${jobId}/`);
       expect(listings.status).toBe(200);
       expect(JSON.parse(listings.body).files.length).toBeGreaterThan(0);
 
@@ -89,6 +96,7 @@ describe("factory dashboard server", () => {
           done();
         }, 2000);
       });
+      rmSync(jobDir, { recursive: true, force: true });
     }
   }, 20_000);
 });
